@@ -636,6 +636,7 @@
         employeeBadge.textContent = 'Terverifikasi';
         employeeBadge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
         employeeEmptyNotice.classList.add('hidden');
+        if (photoMethod === 'Selfie GPS') renderSelfieWatermark();
         if (showFeedback) showToast(`Pegawai ${json.data.nama} ditemukan`, 'success');
       } catch (err) {
         currentEmployee = null;
@@ -677,6 +678,8 @@
     let capturedPhotoDataUrl = null;
     let photoMethod = 'Tanpa Foto';
     let currentFacingMode = 'user'; // 'user' = Depan, 'environment' = Belakang
+    let lastSelfieRawCanvas = null;
+    let lastSelfieMeta = null;
 
     function setCameraView(activeEl) {
       [cameraInitialState, cameraLiveState, cameraFallbackState, cameraCapturedState].forEach((el) => {
@@ -755,7 +758,50 @@
     document.getElementById('uploadPhotoBtn').addEventListener('click', () => uploadPhotoInput.click());
     document.getElementById('fallbackUploadBtn').addEventListener('click', () => uploadPhotoInput.click());
     document.getElementById('cancelCameraBtn').addEventListener('click', () => { stopCameraStream(); setCameraView(cameraInitialState); });
-    document.getElementById('retakePhotoBtn').addEventListener('click', () => { capturedPhotoDataUrl = null; photoMethod = 'Tanpa Foto'; setCameraView(cameraInitialState); });
+    document.getElementById('retakePhotoBtn').addEventListener('click', () => {
+      capturedPhotoDataUrl = null;
+      photoMethod = 'Tanpa Foto';
+      lastSelfieRawCanvas = null;
+      lastSelfieMeta = null;
+      setCameraView(cameraInitialState);
+    });
+
+    function renderSelfieWatermark() {
+      if (photoMethod !== 'Selfie GPS' || !lastSelfieRawCanvas || !lastSelfieMeta) return;
+
+      const outW = lastSelfieRawCanvas.width;
+      const outH = lastSelfieRawCanvas.height;
+      photoCaptureCanvas.width = outW;
+      photoCaptureCanvas.height = outH;
+      const ctx = photoCaptureCanvas.getContext('2d');
+
+      ctx.drawImage(lastSelfieRawCanvas, 0, 0, outW, outH);
+
+      const { timeText, locName, lat, lng, distance } = lastSelfieMeta;
+      const nipVal = currentEmployee ? currentEmployee.nip : (nipInput.value.replace(/\D/g, '').trim() || '-');
+      const namaVal = currentEmployee ? currentEmployee.nama : 'Nama Pegawai';
+      const empText = `${nipVal} - ${namaVal}`;
+      const locText = `${locName} • ${lat.toFixed(5)}, ${lng.toFixed(5)} (${distance}m)`;
+
+      const fs = Math.max(20, Math.round(outW * 0.022));
+      const padX = Math.round(outW * 0.03);
+      const barH = Math.round(fs * 5.2);
+      ctx.fillStyle = 'rgba(0,0,0,0.72)';
+      ctx.fillRect(0, outH - barH, outW, barH);
+      ctx.fillStyle = '#10b981';
+      ctx.fillRect(padX, outH - barH + 12, 6, barH - 24);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `700 ${fs}px Inter, sans-serif`;
+      ctx.fillText(empText, padX + 18, outH - barH + fs * 1.6);
+      ctx.fillStyle = '#d1fae5';
+      ctx.font = `600 ${Math.round(fs * 0.92)}px Inter, sans-serif`;
+      ctx.fillText(`🕒 ${timeText}`, padX + 18, outH - barH + fs * 3.0);
+      ctx.fillStyle = '#f3f4f6';
+      ctx.fillText(`📍 ${locText}`, padX + 18, outH - barH + fs * 4.3);
+
+      capturedPhotoDataUrl = photoCaptureCanvas.toDataURL('image/jpeg', 0.9);
+      capturedPhotoImg.src = capturedPhotoDataUrl;
+    }
 
     uploadPhotoInput.addEventListener('change', (e) => {
       const file = e.target.files[0];
@@ -765,6 +811,8 @@
         stopCameraStream();
         capturedPhotoDataUrl = ev.target.result;
         photoMethod = 'Upload Foto';
+        lastSelfieRawCanvas = null;
+        lastSelfieMeta = null;
         capturedPhotoFrame.className = 'relative w-full max-w-sm rounded-lg overflow-hidden border border-emerald-200 shadow-sm mb-3 bg-black';
         capturedPhotoImg.className = 'w-full max-h-72 object-contain mx-auto';
         capturedPhotoImg.src = capturedPhotoDataUrl;
@@ -798,44 +846,31 @@
 
       const outW = 1200;
       const outH = Math.round(outW / targetRatio);
-      photoCaptureCanvas.width = outW;
-      photoCaptureCanvas.height = outH;
-      const ctx = photoCaptureCanvas.getContext('2d');
 
-      ctx.save();
+      // Simpan frame asli hasil crop ke kanvas memori agar tag bisa diperbarui otomatis saat NIP diisi
+      const rawCanvas = document.createElement('canvas');
+      rawCanvas.width = outW;
+      rawCanvas.height = outH;
+      const rawCtx = rawCanvas.getContext('2d');
+      rawCtx.save();
       if (currentFacingMode === 'user') {
-        ctx.translate(outW, 0);
-        ctx.scale(-1, 1);
+        rawCtx.translate(outW, 0);
+        rawCtx.scale(-1, 1);
       }
-      ctx.drawImage(cameraVideo, sx, sy, sw, sh, 0, 0, outW, outH);
-      ctx.restore();
+      rawCtx.drawImage(cameraVideo, sx, sy, sw, sh, 0, 0, outW, outH);
+      rawCtx.restore();
 
       const timeText = getWibTimestamp();
       const locName = SERVER_KEGIATAN ? SERVER_KEGIATAN.lokasi : 'Kemenag Kab. Nganjuk';
-      const empText = currentEmployee ? `${currentEmployee.nama} (${currentEmployee.nip})` : 'Pegawai Kemenag Kab. Nganjuk';
-      const locText = `${locName} • ${currentLat.toFixed(5)}, ${currentLng.toFixed(5)} (${currentDistance}m)`;
 
-      const fs = Math.max(20, Math.round(outW * 0.022));
-      const padX = Math.round(outW * 0.03);
-      const barH = Math.round(fs * 5.2);
-      ctx.fillStyle = 'rgba(0,0,0,0.72)';
-      ctx.fillRect(0, outH - barH, outW, barH);
-      ctx.fillStyle = '#10b981';
-      ctx.fillRect(padX, outH - barH + 12, 6, barH - 24);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `700 ${fs}px Inter, sans-serif`;
-      ctx.fillText(empText, padX + 18, outH - barH + fs * 1.6);
-      ctx.fillStyle = '#d1fae5';
-      ctx.font = `600 ${Math.round(fs * 0.92)}px Inter, sans-serif`;
-      ctx.fillText(`🕒 ${timeText}`, padX + 18, outH - barH + fs * 3.0);
-      ctx.fillStyle = '#f3f4f6';
-      ctx.fillText(`📍 ${locText}`, padX + 18, outH - barH + fs * 4.3);
-
-      capturedPhotoDataUrl = photoCaptureCanvas.toDataURL('image/jpeg', 0.9);
+      lastSelfieRawCanvas = rawCanvas;
+      lastSelfieMeta = { timeText, locName, lat: currentLat, lng: currentLng, distance: currentDistance };
       photoMethod = 'Selfie GPS';
+
       capturedPhotoFrame.className = 'relative w-full max-w-sm aspect-[4/3] rounded-lg overflow-hidden border border-emerald-200 shadow-sm mb-3 bg-black';
       capturedPhotoImg.className = 'w-full h-full object-cover mx-auto';
-      capturedPhotoImg.src = capturedPhotoDataUrl;
+      renderSelfieWatermark();
+
       document.getElementById('photoMetaTime').textContent = `🕒 ${timeText}`;
       document.getElementById('photoMetaLoc').textContent = `📍 ${locName}`;
       photoMetaContainer.classList.remove('hidden');
