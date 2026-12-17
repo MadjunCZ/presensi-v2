@@ -7,12 +7,10 @@
   <title>Admin Panel Absensi - Kantor Kementerian Agama Kab. Nganjuk</title>
   <link rel="icon" type="image/webp" href="{{ asset('images/logo-kemenag.webp') }}" />
 
-  <!-- Google Fonts: Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -35,17 +33,10 @@
     };
   </script>
 
-  <!-- Leaflet CSS & JS -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-
-  <!-- Lucide Icons (UMD pinned) -->
   <script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-
-  <!-- SheetJS (XLSX) dari cdnjs -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-
-  <!-- QRious untuk QR Code dari cdnjs -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
 
   <style>
@@ -85,19 +76,11 @@
 </head>
 <body class="min-h-screen text-slate-800 antialiased">
 
-  <!-- ========================================================= -->
-  <!-- WRAPPER UTAMA (TIDAK TAMPIL SAAT PRINT)                   -->
-  <!-- ========================================================= -->
   <div id="appShell" class="no-print flex min-h-screen">
-
-    <!-- Backdrop Sidebar Mobile -->
     <div id="sidebarBackdrop" class="fixed inset-0 z-30 bg-slate-900/40 backdrop-blur-xs hidden lg:hidden"></div>
 
-    <!-- ======================================================= -->
-    <!-- SIDEBAR NAVIGASI                                        -->
-    <!-- ======================================================= -->
+    <!-- SIDEBAR NAVIGASI -->
     <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-40 h-screen w-64 bg-[#005C3A] text-white flex flex-col shadow-xl transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-out flex-shrink-0">
-      <!-- Brand Header -->
       <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-2">
         <div class="flex items-center gap-3 min-w-0">
           <div class="w-9 h-9 flex-shrink-0 flex items-center justify-center">
@@ -113,7 +96,6 @@
         </button>
       </div>
 
-      <!-- Menu Navigasi -->
       <nav class="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
         <p class="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-200/70">Menu Utama</p>
 
@@ -138,7 +120,6 @@
         </button>
       </nav>
 
-      <!-- Footer Sidebar + Logout -->
       <div class="p-3 border-t border-white/10 space-y-2">
         <div class="px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-xs">
           <p class="font-semibold text-white truncate">{{ auth()->user()->name ?? 'Admin' }}</p>
@@ -157,12 +138,8 @@
       </div>
     </aside>
 
-    <!-- ======================================================= -->
-    <!-- AREA KONTEN KANAN                                       -->
-    <!-- ======================================================= -->
+    <!-- AREA KONTEN KANAN -->
     <div class="flex-1 flex flex-col min-w-0">
-
-      <!-- Top Header Bar -->
       <header class="sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-slate-200/80 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
           <button type="button" id="openSidebarBtn" class="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50">
@@ -185,20 +162,15 @@
         </div>
       </header>
 
-      <!-- Main Content Views -->
       <main class="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-6">
 
-        <!-- ===================================================== -->
-        <!-- VIEW 1: DASHBOARD RINGKASAN                           -->
-        <!-- ===================================================== -->
+        <!-- VIEW 1: DASHBOARD -->
         <section id="view-dashboard" class="tab-view space-y-6">
           <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs">
               <div class="flex items-center justify-between mb-2">
                 <span class="text-xs font-medium text-slate-500">Total Kegiatan</span>
-                <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                  <i data-lucide="calendar" class="w-4 h-4"></i>
-                </span>
+                <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><i data-lucide="calendar" class="w-4 h-4"></i></span>
               </div>
               <p id="kpiTotalKegiatan" class="text-2xl font-bold text-slate-800 tabular-nums">0</p>
               <p class="text-[11px] text-slate-400 mt-0.5">Tersimpan di database</p>
@@ -207,9 +179,7 @@
             <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs">
               <div class="flex items-center justify-between mb-2">
                 <span class="text-xs font-medium text-slate-500">Kegiatan Aktif</span>
-                <span class="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                  <i data-lucide="radio" class="w-4 h-4"></i>
-                </span>
+                <span class="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center"><i data-lucide="radio" class="w-4 h-4"></i></span>
               </div>
               <p id="kpiKegiatanAktif" class="text-2xl font-bold text-slate-800 tabular-nums">0</p>
               <p class="text-[11px] text-emerald-600 font-medium mt-0.5">Sedang berlangsung</p>
@@ -218,9 +188,7 @@
             <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs">
               <div class="flex items-center justify-between mb-2">
                 <span class="text-xs font-medium text-slate-500">Total Pegawai</span>
-                <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-                  <i data-lucide="users" class="w-4 h-4"></i>
-                </span>
+                <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center"><i data-lucide="users" class="w-4 h-4"></i></span>
               </div>
               <p id="kpiTotalPegawai" class="text-2xl font-bold text-slate-800 tabular-nums">0</p>
               <p class="text-[11px] text-slate-400 mt-0.5">Master data NIP</p>
@@ -229,9 +197,7 @@
             <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs">
               <div class="flex items-center justify-between mb-2">
                 <span class="text-xs font-medium text-slate-500">Total Kehadiran</span>
-                <span class="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
-                  <i data-lucide="check-circle-2" class="w-4 h-4"></i>
-                </span>
+                <span class="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center"><i data-lucide="check-circle-2" class="w-4 h-4"></i></span>
               </div>
               <p id="kpiTotalAbsensi" class="text-2xl font-bold text-slate-800 tabular-nums">0</p>
               <p class="text-[11px] text-slate-400 mt-0.5">Akumulasi semua kegiatan</p>
@@ -263,9 +229,7 @@
           </div>
         </section>
 
-        <!-- ===================================================== -->
-        <!-- VIEW 2: MANAJEMEN KEGIATAN                            -->
-        <!-- ===================================================== -->
+        <!-- VIEW 2: MANAJEMEN KEGIATAN -->
         <section id="view-kegiatan" class="tab-view hidden space-y-4">
           <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div class="flex flex-1 flex-col sm:flex-row gap-2.5">
@@ -306,9 +270,7 @@
           <div id="kegiatanCardList" class="md:hidden space-y-3"></div>
         </section>
 
-        <!-- ===================================================== -->
-        <!-- VIEW 3: LAPORAN KEHADIRAN                             -->
-        <!-- ===================================================== -->
+        <!-- VIEW 3: LAPORAN KEHADIRAN -->
         <section id="view-laporan" class="tab-view hidden space-y-4">
           <div class="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs space-y-4">
             <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -397,9 +359,7 @@
           </div>
         </section>
 
-        <!-- ===================================================== -->
-        <!-- VIEW 4: MANAJEMEN PEGAWAI + IMPOR/EKSPOR XLSX         -->
-        <!-- ===================================================== -->
+        <!-- VIEW 4: MANAJEMEN PEGAWAI -->
         <section id="view-pegawai" class="tab-view hidden space-y-4">
           <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3">
             <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -462,9 +422,7 @@
     </div>
   </div>
 
-  <!-- ========================================================= -->
-  <!-- MODAL 1: TAMBAH / EDIT KEGIATAN (DENGAN PETA & OPSI)      -->
-  <!-- ========================================================= -->
+  <!-- MODAL 1: TAMBAH / EDIT KEGIATAN -->
   <div id="kegiatanModal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4">
     <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden animate-fade-up">
       <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
@@ -496,11 +454,11 @@
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Jam Mulai <span class="text-red-500">*</span></label>
-              <input type="time" id="kegJamMulai" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+              <input type="time" id="kegJamMulai" required class="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Jam Selesai <span class="text-red-500">*</span></label>
-              <input type="time" id="kegJamSelesai" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
+              <input type="time" id="kegJamSelesai" required class="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500" />
             </div>
           </div>
 
@@ -519,7 +477,6 @@
           </div>
         </div>
 
-        <!-- Pengaturan Opsi Foto & Validasi GPS -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
           <label for="kegAktifFoto" class="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-slate-50 cursor-pointer transition">
             <div class="min-w-0">
@@ -557,7 +514,7 @@
 
         <div id="kegGpsSection" class="space-y-2.5 pt-1">
           <div class="flex items-center justify-between">
-            <label class="text-xs font-semibold text-slate-700">Titik Lokasi GPS (Cari lokasi, klik peta, atau geser pin)</label>
+            <label class="text-xs font-semibold text-slate-700">Titik Lokasi GPS (Cari lokasi, paste koordinat, atau geser pin)</label>
             <span class="text-[11px] font-semibold text-emerald-700">Radius: <span id="kegRadiusLabel">100</span> m</span>
           </div>
 
@@ -615,9 +572,7 @@
     </div>
   </div>
 
-  <!-- ========================================================= -->
-  <!-- MODAL 2: QR CODE LINK KEGIATAN                            -->
-  <!-- ========================================================= -->
+  <!-- MODAL 2: QR CODE -->
   <div id="qrModal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
     <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-fade-up">
       <div class="bg-gradient-to-br from-[#007A4D] to-[#005C3A] text-white px-5 py-4 flex items-center justify-between">
@@ -658,9 +613,7 @@
     </div>
   </div>
 
-  <!-- ========================================================= -->
-  <!-- MODAL 3: DETAIL BUKTI KEHADIRAN                           -->
-  <!-- ========================================================= -->
+  <!-- MODAL 3: DETAIL BUKTI -->
   <div id="detailAbsensiModal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
     <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-fade-up">
       <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
@@ -673,9 +626,7 @@
     </div>
   </div>
 
-  <!-- ========================================================= -->
-  <!-- MODAL 4: TAMBAH / EDIT PEGAWAI                            -->
-  <!-- ========================================================= -->
+  <!-- MODAL 4: TAMBAH / EDIT PEGAWAI -->
   <div id="pegawaiModal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
     <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-fade-up">
       <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
@@ -710,9 +661,7 @@
     </div>
   </div>
 
-  <!-- ========================================================= -->
-  <!-- MODAL 5: IMPOR PEGAWAI XLSX                               -->
-  <!-- ========================================================= -->
+  <!-- MODAL 5: IMPOR PEGAWAI XLSX -->
   <div id="importModal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
     <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-fade-up">
       <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
@@ -785,9 +734,7 @@
     </div>
   </div>
 
-  <!-- ========================================================= -->
-  <!-- MODAL 6: KONFIRMASI HAPUS                                 -->
-  <!-- ========================================================= -->
+  <!-- MODAL 6: KONFIRMASI HAPUS -->
   <div id="confirmModal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
     <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4 animate-fade-up">
       <div class="flex items-start gap-3">
@@ -814,17 +761,14 @@
   <!-- AREA CETAK RESMI -->
   <div id="printArea" class="hidden p-8 bg-white text-slate-900"></div>
 
-  <!-- ========================================================= -->
-  <!-- JAVASCRIPT LOGIC (TERHUBUNG PENUH KE API LARAVEL MYSQL)   -->
-  <!-- ========================================================= -->
   <script>
     const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
-    const ABSEN_BASE_URL = @json(url('/absen'));
+    const BASE_URL = @json(rtrim(url('/'), '/'));
+    const ABSEN_BASE_URL = `${BASE_URL}/absen`;
+    const LOGO_URL = @json(asset('images/logo-kemenag.webp'));
 
-    /**
-     * Helper API Fetch dengan CSRF Token & penanganan error otomatis.
-     */
-    async function apiFetch(url, options = {}) {
+    async function apiFetch(path, options = {}) {
+      const url = path.startsWith('http') ? path : `${BASE_URL}${path}`;
       const res = await fetch(url, {
         credentials: 'same-origin',
         headers: {
@@ -849,12 +793,9 @@
       return data;
     }
 
-    // =========================================================
-    // 1. STATE APLIKASI
-    // =========================================================
     let kegiatanList = [];
     let pegawaiList = [];
-    let currentLaporanData = null; // { kegiatan, kpi, rows }
+    let currentLaporanData = null;
     let activityLogs = [{ time: 'Baru saja', text: 'Terhubung ke database MySQL Laravel.' }];
     let currentTab = 'dashboard';
     let selectedLaporanKegiatanId = null;
@@ -869,9 +810,6 @@
       activityLogs = activityLogs.slice(0, 20);
     }
 
-    // =========================================================
-    // 2. UTILITAS UI
-    // =========================================================
     function refreshIcons() {
       try {
         if (window.lucide && typeof window.lucide.createIcons === 'function') {
@@ -985,9 +923,6 @@
       document.body.removeChild(ta);
     }
 
-    // =========================================================
-    // 3. LOAD DATA DARI MYSQL LARAVEL
-    // =========================================================
     async function loadAllData() {
       try {
         const [kegRes, pegRes] = await Promise.all([
@@ -1041,9 +976,6 @@
       showToast('Data berhasil diperbarui dari database', 'success');
     });
 
-    // =========================================================
-    // 4. NAVIGASI TAB & SIDEBAR MOBILE
-    // =========================================================
     const TAB_META = {
       dashboard: { title: 'Dashboard Ringkasan', subtitle: 'Terhubung ke Database MySQL Laravel secara real-time' },
       kegiatan: { title: 'Manajemen Kegiatan', subtitle: 'Kelola jadwal, lokasi GPS, radius, opsi foto, dan QR Code kegiatan' },
@@ -1090,9 +1022,6 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    // =========================================================
-    // 5. RENDER DASHBOARD
-    // =========================================================
     function renderDashboard() {
       const totalAbsensi = kegiatanList.reduce((acc, k) => acc + (Number(k.absensis_count) || 0), 0);
       document.getElementById('kpiTotalKegiatan').textContent = kegiatanList.length;
@@ -1136,9 +1065,7 @@
       `).join('');
     }
 
-    // =========================================================
-    // 6. MANAJEMEN KEGIATAN + PETA LEAFLET + PENCARIAN LOKASI
-    // =========================================================
+    // PETA LEAFLET (Esri Street & Satelit - Gratis tanpa API Key)
     let adminMap = null, adminMarker = null, adminCircle = null, adminStreetLayer = null, adminSatLayer = null;
 
     function initAdminMap(lat, lng, radius) {
@@ -1220,7 +1147,6 @@
       if (adminCircle) adminCircle.setRadius(r);
     });
 
-    // Pencarian Lokasi (Photon + Nominatim)
     const mapSearchInput = document.getElementById('adminMapSearchInput');
     const mapSearchBtn = document.getElementById('adminMapSearchBtn');
     const mapSearchResults = document.getElementById('adminMapSearchResults');
@@ -1244,27 +1170,19 @@
       showToast(`Lokasi diatur ke ${name || 'titik terpilih'}`, 'success');
     }
 
-    /**
-     * Deteksi otomatis koordinat "lat, lng" (contoh: -7.611145308428968, 111.901695728469)
-     * maupun koordinat dari URL Google Maps (@lat,lng atau ?q=lat,lng).
-     */
     function parseCoordinatesInput(text) {
       const str = String(text || '').trim();
       const directMatch = str.match(/^(-?\d{1,2}\.\d+)\s*[,;\s]\s*(-?\d{1,3}\.\d+)$/);
       if (directMatch) {
         const lat = parseFloat(directMatch[1]);
         const lng = parseFloat(directMatch[2]);
-        if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
-          return { lat, lng };
-        }
+        if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) return { lat, lng };
       }
       const urlMatch = str.match(/(?:@|[?&]q=)(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
       if (urlMatch) {
         const lat = parseFloat(urlMatch[1]);
         const lng = parseFloat(urlMatch[2]);
-        if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
-          return { lat, lng };
-        }
+        if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) return { lat, lng };
       }
       return null;
     }
@@ -1285,7 +1203,6 @@
         return;
       }
 
-      // Jika input berupa koordinat (misal: -7.611145308428968, 111.901695728469), langsung isi lat & lng
       const parsedCoords = parseCoordinatesInput(query);
       if (parsedCoords) {
         applyParsedCoordinates(parsedCoords, true);
@@ -1360,9 +1277,7 @@
     mapSearchBtn.addEventListener('click', searchLocationByName);
     mapSearchInput.addEventListener('input', () => {
       const parsedCoords = parseCoordinatesInput(mapSearchInput.value);
-      if (parsedCoords) {
-        applyParsedCoordinates(parsedCoords, true);
-      }
+      if (parsedCoords) applyParsedCoordinates(parsedCoords, true);
     });
     mapSearchInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); searchLocationByName(); }
@@ -1638,9 +1553,6 @@
       copyTextFallback(getKegiatanUrl(k));
     }
 
-    // =========================================================
-    // 7. QR CODE MODAL, POSTER PNG & CETAK QR
-    // =========================================================
     function openQrModal(id) {
       const k = kegiatanList.find((item) => Number(item.id) === Number(id));
       if (!k) return;
@@ -1759,7 +1671,7 @@
       const qrDataUrl = document.getElementById('qrCanvas').toDataURL('image/png');
       document.getElementById('printArea').innerHTML = `
         <div style="text-align:center; max-width:600px; margin:0 auto; font-family:Inter,sans-serif; padding:24px; border:2px solid #047857; border-radius:16px;">
-          <img src="/images/logo-kemenag.webp" alt="Logo Kemenag" style="width:64px; height:64px; object-fit:contain; margin:0 auto 10px;" />
+          <img src="${LOGO_URL}" alt="Logo Kemenag" style="width:64px; height:64px; object-fit:contain; margin:0 auto 10px;" />
           <h2 style="margin:0; color:#065f46; font-size:20px;">KANTOR KEMENTERIAN AGAMA KAB. NGANJUK</h2>
           <p style="margin:6px 0 20px; color:#475569; font-size:13px;">QR CODE FORM ABSENSI KEGIATAN</p>
           <h1 style="margin:0 0 8px; font-size:24px; color:#0f172a;">${escapeHtml(currentQrKegiatan.nama)}</h1>
@@ -1771,9 +1683,6 @@
       window.print();
     });
 
-    // =========================================================
-    // 8. LAPORAN KEHADIRAN (REAL MYSQL)
-    // =========================================================
     function openLaporanForKegiatan(id) {
       selectedLaporanKegiatanId = id;
       populateLaporanSelect();
@@ -1894,12 +1803,20 @@
       if (selectedLaporanKegiatanId) openQrModal(selectedLaporanKegiatanId);
     });
 
+    function resolveStorageUrl(path) {
+      if (!path) return '';
+      if (path.startsWith('http')) return path;
+      return `${BASE_URL}${path.startsWith('/') ? '' : '/'}${path}`;
+    }
+
     function openDetailAbsensi(pegawaiId) {
       if (!currentLaporanData) return;
       const row = currentLaporanData.rows.find((r) => Number(r.pegawai_id) === Number(pegawaiId));
       if (!row || !row.absensi) return;
       const rec = row.absensi;
       const kegGpsOn = Boolean(currentLaporanData.kegiatan.validasi_gps);
+      const fotoUrl = rec.foto_url ? resolveStorageUrl(rec.foto_url) : '';
+      const ttdUrl = rec.ttd_url ? resolveStorageUrl(rec.ttd_url) : '';
 
       document.getElementById('detailAbsensiBody').innerHTML = `
         <div class="bg-slate-50 rounded-xl p-3.5 border border-slate-200/80 space-y-1.5">
@@ -1912,14 +1829,14 @@
         <div class="grid grid-cols-2 gap-3">
           <div class="rounded-xl border border-slate-200 p-2.5 text-center bg-slate-50">
             <p class="text-[11px] font-semibold text-slate-600 mb-2">Foto Kehadiran</p>
-            ${rec.foto_url
-              ? `<a href="${escapeHtml(rec.foto_url)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(rec.foto_url)}" alt="Foto Kehadiran" class="w-full h-28 object-cover rounded-lg border border-slate-200 bg-black" /></a>`
+            ${fotoUrl
+              ? `<a href="${escapeHtml(fotoUrl)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(fotoUrl)}" alt="Foto Kehadiran" class="w-full h-28 object-cover rounded-lg border border-slate-200 bg-black" /></a>`
               : `<div class="h-28 flex items-center justify-center text-xs text-slate-400 bg-slate-100 rounded-lg">Tanpa Foto</div>`
             }
           </div>
           <div class="rounded-xl border border-slate-200 p-2.5 text-center bg-white">
             <p class="text-[11px] font-semibold text-slate-600 mb-2">Tanda Tangan</p>
-            <img src="${escapeHtml(rec.ttd_url)}" alt="Tanda Tangan" class="w-full h-28 object-contain rounded-lg border border-dashed border-slate-200 bg-white p-1" />
+            <img src="${escapeHtml(ttdUrl)}" alt="Tanda Tangan" class="w-full h-28 object-contain rounded-lg border border-dashed border-slate-200 bg-white p-1" />
           </div>
         </div>
       `;
@@ -1965,7 +1882,7 @@
       document.getElementById('printArea').innerHTML = `
         <div style="font-family:Inter,sans-serif; font-size:12px;">
           <div style="text-align:center; border-bottom:2px solid #0f172a; padding-bottom:10px; margin-bottom:16px;">
-            <img src="/images/logo-kemenag.webp" alt="Logo Kemenag" style="width:52px; height:52px; object-fit:contain; margin:0 auto 6px;" />
+            <img src="${LOGO_URL}" alt="Logo Kemenag" style="width:52px; height:52px; object-fit:contain; margin:0 auto 6px;" />
             <h2 style="margin:0; font-size:16px;">KANTOR KEMENTERIAN AGAMA KABUPATEN NGANJUK</h2>
             <p style="margin:4px 0 0; font-size:12px;">DAFTAR HADIR KEGIATAN</p>
           </div>
@@ -1991,9 +1908,6 @@
       window.print();
     });
 
-    // =========================================================
-    // 9. MANAJEMEN PEGAWAI + IMPOR/EKSPOR XLSX (REAL MYSQL)
-    // =========================================================
     function renderPegawai() {
       const q = document.getElementById('searchPegawai').value.trim().toLowerCase();
       const satkerF = document.getElementById('filterSatkerPegawai').value;
@@ -2158,7 +2072,6 @@
       });
     }
 
-    // Download Template & Export Pegawai XLSX
     document.getElementById('btnDownloadTemplateXlsx').addEventListener('click', () => {
       if (typeof XLSX === 'undefined') return showToast('Library Excel belum siap', 'error');
       const sample = [
@@ -2184,7 +2097,6 @@
       showToast('Data pegawai berhasil diexport ke XLSX', 'success');
     });
 
-    // Impor XLSX -> MySQL
     document.getElementById('btnOpenImportXlsx').addEventListener('click', () => {
       parsedImportRows = [];
       document.getElementById('xlsxFileInput').value = '';
@@ -2279,9 +2191,6 @@
       }
     });
 
-    // =========================================================
-    // 10. INIT SAAT HALAMAN DIMUAT
-    // =========================================================
     window.addEventListener('load', async () => {
       switchTab('dashboard');
       await loadAllData();

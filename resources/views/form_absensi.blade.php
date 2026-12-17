@@ -251,7 +251,7 @@
         <div class="border-2 border-dashed border-gray-200 rounded-xl p-5 sm:p-6 text-center bg-gray-50/50">
           <div id="cameraInitialState" class="flex flex-col items-center">
             <p class="text-sm font-semibold text-gray-800">Ambil atau Upload Foto Kehadiran</p>
-            <p class="text-xs text-gray-500 mt-1 mb-4 max-w-xs">Foto selfie langsung diberi tag lokasi &amp; waktu otomatis. Upload foto dari galeri disimpan tanpa tag.</p>
+            <p class="text-xs text-gray-500 mt-1 mb-4 max-w-xs">Foto kamera langsung diberi tag lokasi &amp; waktu otomatis. Upload foto dari galeri disimpan tanpa tag.</p>
             <div class="flex flex-wrap items-center justify-center gap-2.5">
               <button type="button" id="openCameraBtn" class="px-4 py-2.5 rounded-lg bg-[#007A4D] hover:bg-[#005C3A] text-white text-xs sm:text-sm font-semibold shadow-sm transition">Buka Kamera</button>
               <button type="button" id="uploadPhotoBtn" class="px-4 py-2.5 rounded-lg border border-emerald-600 text-emerald-700 bg-white hover:bg-emerald-50 text-xs sm:text-sm font-semibold transition">Upload Foto</button>
@@ -259,12 +259,22 @@
           </div>
 
           <div id="cameraLiveState" class="hidden flex-col items-center">
-            <div class="relative w-full max-w-sm rounded-lg overflow-hidden bg-black mb-3 shadow">
-              <video id="cameraVideo" autoplay playsinline muted class="w-full h-56 object-cover transform scale-x-[-1]"></video>
+            <div class="relative w-full max-w-sm aspect-[4/3] rounded-lg overflow-hidden bg-black mb-3 shadow">
+              <video id="cameraVideo" autoplay playsinline muted class="w-full h-full object-cover transform scale-x-[-1]"></video>
+              <div id="cameraModeBadge" class="absolute top-2 left-2 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-xs text-white text-[10px] font-semibold">
+                Kamera Depan
+              </div>
+              <button type="button" id="switchCameraBtn" title="Ganti Kamera Depan / Belakang" class="absolute top-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/60 hover:bg-black/80 backdrop-blur-xs text-white text-[11px] font-semibold transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+                <span>Putar</span>
+              </button>
               <div id="cameraLoadingOverlay" class="absolute inset-0 bg-black/75 text-white flex items-center justify-center text-xs">Memuat kamera...</div>
             </div>
-            <div class="flex items-center justify-center gap-2.5">
+            <div class="flex flex-wrap items-center justify-center gap-2">
               <button type="button" id="capturePhotoBtn" disabled class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold">Ambil Foto</button>
+              <button type="button" id="toggleFacingBtn" class="px-3.5 py-2 rounded-lg border border-emerald-600/60 bg-white hover:bg-emerald-50 text-emerald-700 text-xs sm:text-sm font-semibold">Kamera Belakang</button>
               <button type="button" id="cancelCameraBtn" class="px-4 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 text-xs sm:text-sm font-medium">Batal</button>
             </div>
           </div>
@@ -279,8 +289,8 @@
           </div>
 
           <div id="cameraCapturedState" class="hidden flex-col items-center">
-            <div class="relative w-full max-w-md rounded-lg overflow-hidden border border-emerald-200 shadow-sm mb-3 bg-black">
-              <img id="capturedPhotoImg" alt="Preview Foto Kehadiran" class="w-full max-h-72 object-contain mx-auto" />
+            <div id="capturedPhotoFrame" class="relative w-full max-w-sm aspect-[4/3] rounded-lg overflow-hidden border border-emerald-200 shadow-sm mb-3 bg-black">
+              <img id="capturedPhotoImg" alt="Preview Foto Kehadiran" class="w-full h-full object-cover mx-auto" />
             </div>
             <div id="photoMetaContainer" class="hidden flex-wrap items-center justify-center gap-1.5 mb-3 text-[11px]">
               <span id="photoMetaTime" class="px-2.5 py-1 rounded-full bg-gray-100 text-gray-700 border border-gray-200 font-medium"></span>
@@ -345,6 +355,7 @@
 
   <script>
     const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+    const BASE_URL = @json(rtrim(url('/'), '/'));
     const SERVER_KEGIATAN = @json($kegiatan);
     const SERVER_LINK_STATE = @json($linkState);
 
@@ -488,7 +499,6 @@
             if (showMsg) showToast('Lokasi GPS aktual diperbarui', 'success');
           },
           () => {
-            // Fallback ke titik target saat uji coba lokal tanpa HTTPS GPS
             updateGpsUI(TARGET_LAT, TARGET_LNG, 0, 10);
             icon.classList.remove('animate-spin');
             if (showMsg) showToast('Izin GPS tidak aktif, menggunakan titik default', 'info');
@@ -613,7 +623,7 @@
 
       nipStatus.textContent = 'Mencari di database...';
       try {
-        const res = await fetch(`/api/pegawai/lookup/${encodeURIComponent(nip)}`, { headers: { Accept: 'application/json' } });
+        const res = await fetch(`${BASE_URL}/api/pegawai/lookup/${encodeURIComponent(nip)}`, { headers: { Accept: 'application/json' } });
         const json = await res.json();
         if (!res.ok || !json.found) throw new Error(json.message || 'NIP tidak terdaftar');
 
@@ -643,13 +653,12 @@
 
     nipInput.addEventListener('input', () => {
       nipInput.value = nipInput.value.replace(/\D/g, '');
-      if (nipInput.value.length === 18) lookupNip(false);
-      else lookupNip(false);
+      lookupNip(false);
     });
     document.getElementById('lookupNipBtn').addEventListener('click', () => lookupNip(true));
 
     // =========================================================
-    // 3. KAMERA SELFIE (DENGAN WATERMARK) & UPLOAD FOTO (TANPA TAG)
+    // 3. KAMERA DEPAN/BELAKANG (WYSIWYG 4:3) & UPLOAD FOTO
     // =========================================================
     const cameraInitialState = document.getElementById('cameraInitialState');
     const cameraLiveState = document.getElementById('cameraLiveState');
@@ -660,15 +669,27 @@
     const photoCaptureCanvas = document.getElementById('photoCaptureCanvas');
     const uploadPhotoInput = document.getElementById('uploadPhotoInput');
     const photoMetaContainer = document.getElementById('photoMetaContainer');
+    const capturedPhotoFrame = document.getElementById('capturedPhotoFrame');
+    const capturedPhotoImg = document.getElementById('capturedPhotoImg');
+    const cameraModeBadge = document.getElementById('cameraModeBadge');
+    const toggleFacingBtn = document.getElementById('toggleFacingBtn');
     let cameraStream = null;
     let capturedPhotoDataUrl = null;
     let photoMethod = 'Tanpa Foto';
+    let currentFacingMode = 'user'; // 'user' = Depan, 'environment' = Belakang
 
     function setCameraView(activeEl) {
       [cameraInitialState, cameraLiveState, cameraFallbackState, cameraCapturedState].forEach((el) => {
         el.classList.toggle('hidden', el !== activeEl);
         el.classList.toggle('flex', el === activeEl);
       });
+    }
+
+    function updateCameraFacingUI() {
+      const isFront = currentFacingMode === 'user';
+      cameraVideo.classList.toggle('scale-x-[-1]', isFront);
+      cameraModeBadge.textContent = isFront ? 'Kamera Depan' : 'Kamera Belakang';
+      toggleFacingBtn.textContent = isFront ? 'Kamera Belakang' : 'Kamera Depan';
     }
 
     function stopCameraStream() {
@@ -685,14 +706,26 @@
       return `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} • ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} WIB`;
     }
 
-    async function startCamera() {
+    async function startCamera(facingMode = currentFacingMode) {
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('No camera');
+        stopCameraStream();
+        currentFacingMode = facingMode;
+        updateCameraFacingUI();
+
         capturePhotoBtn.disabled = true;
         document.getElementById('cameraLoadingOverlay').classList.remove('hidden');
         setCameraView(cameraLiveState);
 
-        cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        try {
+          cameraStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: currentFacingMode }, width: { ideal: 1280 }, height: { ideal: 960 } },
+            audio: false
+          });
+        } catch (errFacing) {
+          cameraStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+
         cameraVideo.srcObject = cameraStream;
         await new Promise((r) => { if (cameraVideo.readyState >= 1) r(); else cameraVideo.onloadedmetadata = r; });
         await cameraVideo.play();
@@ -710,14 +743,20 @@
       }
     }
 
-    document.getElementById('openCameraBtn').addEventListener('click', startCamera);
-    document.getElementById('retryCameraBtn').addEventListener('click', startCamera);
+    function switchCameraFacing() {
+      const nextMode = currentFacingMode === 'user' ? 'environment' : 'user';
+      startCamera(nextMode);
+    }
+
+    document.getElementById('openCameraBtn').addEventListener('click', () => startCamera(currentFacingMode));
+    document.getElementById('retryCameraBtn').addEventListener('click', () => startCamera(currentFacingMode));
+    document.getElementById('switchCameraBtn').addEventListener('click', switchCameraFacing);
+    toggleFacingBtn.addEventListener('click', switchCameraFacing);
     document.getElementById('uploadPhotoBtn').addEventListener('click', () => uploadPhotoInput.click());
     document.getElementById('fallbackUploadBtn').addEventListener('click', () => uploadPhotoInput.click());
     document.getElementById('cancelCameraBtn').addEventListener('click', () => { stopCameraStream(); setCameraView(cameraInitialState); });
     document.getElementById('retakePhotoBtn').addEventListener('click', () => { capturedPhotoDataUrl = null; photoMethod = 'Tanpa Foto'; setCameraView(cameraInitialState); });
 
-    // Upload Foto Tanpa Tag
     uploadPhotoInput.addEventListener('change', (e) => {
       const file = e.target.files[0];
       if (!file) return;
@@ -726,7 +765,9 @@
         stopCameraStream();
         capturedPhotoDataUrl = ev.target.result;
         photoMethod = 'Upload Foto';
-        document.getElementById('capturedPhotoImg').src = capturedPhotoDataUrl;
+        capturedPhotoFrame.className = 'relative w-full max-w-sm rounded-lg overflow-hidden border border-emerald-200 shadow-sm mb-3 bg-black';
+        capturedPhotoImg.className = 'w-full max-h-72 object-contain mx-auto';
+        capturedPhotoImg.src = capturedPhotoDataUrl;
         photoMetaContainer.classList.add('hidden');
         photoMetaContainer.classList.remove('flex');
         setCameraView(cameraCapturedState);
@@ -736,19 +777,37 @@
       uploadPhotoInput.value = '';
     });
 
-    // Capture Selfie + Watermark Lokasi & Waktu
     capturePhotoBtn.addEventListener('click', () => {
       if (cameraVideo.readyState < 2 || cameraVideo.videoWidth === 0) return;
-      const w = cameraVideo.videoWidth;
-      const h = cameraVideo.videoHeight;
-      photoCaptureCanvas.width = w;
-      photoCaptureCanvas.height = h;
+
+      const vw = cameraVideo.videoWidth;
+      const vh = cameraVideo.videoHeight;
+      const displayW = cameraVideo.clientWidth || 4;
+      const displayH = cameraVideo.clientHeight || 3;
+      const targetRatio = displayW / displayH;
+      const videoRatio = vw / vh;
+
+      let sx = 0, sy = 0, sw = vw, sh = vh;
+      if (videoRatio > targetRatio) {
+        sw = vh * targetRatio;
+        sx = (vw - sw) / 2;
+      } else {
+        sh = vw / targetRatio;
+        sy = (vh - sh) / 2;
+      }
+
+      const outW = 1200;
+      const outH = Math.round(outW / targetRatio);
+      photoCaptureCanvas.width = outW;
+      photoCaptureCanvas.height = outH;
       const ctx = photoCaptureCanvas.getContext('2d');
 
       ctx.save();
-      ctx.translate(w, 0);
-      ctx.scale(-1, 1);
-      ctx.drawImage(cameraVideo, 0, 0, w, h);
+      if (currentFacingMode === 'user') {
+        ctx.translate(outW, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(cameraVideo, sx, sy, sw, sh, 0, 0, outW, outH);
       ctx.restore();
 
       const timeText = getWibTimestamp();
@@ -756,25 +815,27 @@
       const empText = currentEmployee ? `${currentEmployee.nama} (${currentEmployee.nip})` : 'Pegawai Kemenag Kab. Nganjuk';
       const locText = `${locName} • ${currentLat.toFixed(5)}, ${currentLng.toFixed(5)} (${currentDistance}m)`;
 
-      const fs = Math.max(13, Math.round(w * 0.022));
-      const padX = Math.round(w * 0.03);
+      const fs = Math.max(20, Math.round(outW * 0.022));
+      const padX = Math.round(outW * 0.03);
       const barH = Math.round(fs * 5.2);
       ctx.fillStyle = 'rgba(0,0,0,0.72)';
-      ctx.fillRect(0, h - barH, w, barH);
+      ctx.fillRect(0, outH - barH, outW, barH);
       ctx.fillStyle = '#10b981';
-      ctx.fillRect(padX, h - barH + 10, 4, barH - 20);
+      ctx.fillRect(padX, outH - barH + 12, 6, barH - 24);
       ctx.fillStyle = '#ffffff';
       ctx.font = `700 ${fs}px Inter, sans-serif`;
-      ctx.fillText(empText, padX + 14, h - barH + fs * 1.6);
+      ctx.fillText(empText, padX + 18, outH - barH + fs * 1.6);
       ctx.fillStyle = '#d1fae5';
       ctx.font = `600 ${Math.round(fs * 0.92)}px Inter, sans-serif`;
-      ctx.fillText(`🕒 ${timeText}`, padX + 14, h - barH + fs * 3.0);
+      ctx.fillText(`🕒 ${timeText}`, padX + 18, outH - barH + fs * 3.0);
       ctx.fillStyle = '#f3f4f6';
-      ctx.fillText(`📍 ${locText}`, padX + 14, h - barH + fs * 4.3);
+      ctx.fillText(`📍 ${locText}`, padX + 18, outH - barH + fs * 4.3);
 
       capturedPhotoDataUrl = photoCaptureCanvas.toDataURL('image/jpeg', 0.9);
       photoMethod = 'Selfie GPS';
-      document.getElementById('capturedPhotoImg').src = capturedPhotoDataUrl;
+      capturedPhotoFrame.className = 'relative w-full max-w-sm aspect-[4/3] rounded-lg overflow-hidden border border-emerald-200 shadow-sm mb-3 bg-black';
+      capturedPhotoImg.className = 'w-full h-full object-cover mx-auto';
+      capturedPhotoImg.src = capturedPhotoDataUrl;
       document.getElementById('photoMetaTime').textContent = `🕒 ${timeText}`;
       document.getElementById('photoMetaLoc').textContent = `📍 ${locName}`;
       photoMetaContainer.classList.remove('hidden');
@@ -782,7 +843,7 @@
 
       stopCameraStream();
       setCameraView(cameraCapturedState);
-      showToast('Foto selfie berhasil diambil', 'success');
+      showToast('Foto berhasil diambil', 'success');
     });
 
     // =========================================================
@@ -846,7 +907,7 @@
       btn.textContent = 'Menyimpan ke Server...';
 
       try {
-        const res = await fetch(`/api/absen/${encodeURIComponent(SERVER_KEGIATAN.kode_kegiatan)}`, {
+        const res = await fetch(`${BASE_URL}/api/absen/${encodeURIComponent(SERVER_KEGIATAN.kode_kegiatan)}`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
