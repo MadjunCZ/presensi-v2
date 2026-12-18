@@ -1,0 +1,1402 @@
+<script>
+  const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]').content;
+  const BASE_URL = @json(rtrim(url('/'), '/'));
+  const LOGO_URL = @json(asset('images/logo-kemenag.webp'));
+
+  async function apiFetch(path, options = {}) {
+    const url = path.startsWith('http') ? path : `${BASE_URL}${path}`;
+    const res = await fetch(url, {
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': CSRF_TOKEN,
+        ...(options.headers || {})
+      },
+      ...options
+    });
+    if (res.status === 401 || res.status === 419) {
+      window.location.href = `${BASE_URL}/admin/login`;
+      throw new Error('Sesi berakhir, silakan login ulang.');
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const firstErr = data.errors ? Object.values(data.errors)[0]?.[0] : null;
+      throw new Error(firstErr || data.message || 'Terjadi kesalahan pada server.');
+    }
+    return data;
+  }
+
+  let kegiatanList = [];
+  let pegawaiList = [];
+  let currentLaporanData = null;
+  let selectedLaporanKegiatanId = null;
+  let selectedLaporanSatkers = new Set();
+  let allSatkerOptions = [];
+  let selectedPegawaiNips = new Set();
+  let parsedImportRows = [];
+  let currentQrKegiatan = null;
+  let currentTab = 'dashboard';
+
+  function refreshIcons() {
+    try { if (window.lucide && lucide.createIcons) lucide.createIcons(); } catch (e) {}
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function formatDateId(dateStr) {
+    if (!dateStr) return '-';
+    const clean = String(dateStr).slice(0, 10);
+    const parts = clean.split('-');
+    return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : clean;
+  }
+
+  function formatDateLongId(dateStr) {
+    if (!dateStr) return '-';
+    const clean = String(dateStr).slice(0, 10);
+    const parts = clean.split('-');
+    if (parts.length !== 3) return clean;
+    const bulan = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+    const d = String(parseInt(parts[2], 10)).padStart(2, '0');
+    const m = bulan[parseInt(parts[1], 10) - 1] || parts[1];
+    return `${d} ${m} ${parts[0]}`;
+  }
+
+  function formatDayDateLongId(dateStr) {
+    if (!dateStr) return '-';
+    const clean = String(dateStr).slice(0, 10);
+    const parts = clean.split('-').map(Number);
+    if (parts.length !== 3 || parts.some(isNaN)) return clean;
+    const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+    const hari = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'][dt.getDay()] || '';
+    return `${hari}, ${formatDateLongId(clean)}`;
+  }
+
+  function formatTimeHHMM(timeStr) {
+    return timeStr ? String(timeStr).slice(0, 5) : '00:00';
+  }
+
+  function getStatusBadgeClass(status) {
+    if (status === 'Aktif') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    if (status === 'Terjadwal') return 'bg-blue-50 text-blue-700 border-blue-200';
+    return 'bg-slate-100 text-slate-600 border-slate-200';
+  }
+
+  function getKegiatanUrl(kegiatan) {
+    return `${BASE_URL}/absen/${encodeURIComponent(kegiatan.kode_kegiatan)}`;
+  }
+
+  function shareKegiatanWhatsApp(id) {
+    const k = kegiatanList.find((item) => Number(item.id) === Number(id));
+    if (!k) return;
+    const url = getKegiatanUrl(k);
+    const tanggal = formatDateLongId(k.tanggal);
+    const jam = `${formatTimeHHMM(k.jam_mulai)} - ${formatTimeHHMM(k.jam_selesai)} WIB`;
+    const text = [
+      `*ABSENSI KEGIATAN*`,
+      `*${k.nama}*`,
+      ``,
+      `\u{1F5D3}\u{FE0F} Tanggal : ${tanggal}`,
+      `\u{1F552} Waktu   : ${jam}`,
+      `\u{1F4CD} Lokasi  : ${k.lokasi}`,
+      ``,
+      `Silakan mengisi daftar hadir melalui tautan berikut:`,
+      url,
+      ``,
+      `_Kantor Kementerian Agama Kab. Nganjuk_`
+    ].join('\n');
+    window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+  }
+
+  let toastTimer = null;
+  function showToast(msg, type = 'info') {
+    const container = document.getElementById('toastContainer');
+    const box = document.getElementById('toastBox');
+    box.textContent = msg;
+    box.className = 'px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-semibold text-white animate-fade-up ' +
+      (type === 'success' ? 'bg-emerald-700' : type === 'error' ? 'bg-red-600' : 'bg-slate-800');
+    container.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => container.classList.add('hidden'), 3200);
+  }
+
+  function openModal(id) {
+    const el = document.getElementById(id);
+    el.classList.remove('hidden');
+    el.classList.add('flex');
+  }
+  function closeModal(id) {
+    const el = document.getElementById(id);
+    el.classList.add('hidden');
+    el.classList.remove('flex');
+  }
+
+  let confirmCallback = null;
+  function showConfirm(title, message, onConfirm) {
+    document.getElementById('confirmTitle').textContent = title;
+    document.getElementById('confirmMessage').textContent = message;
+    confirmCallback = onConfirm;
+    openModal('confirmModal');
+    refreshIcons();
+  }
+  document.getElementById('confirmCancelBtn').addEventListener('click', () => { confirmCallback = null; closeModal('confirmModal'); });
+  document.getElementById('confirmOkBtn').addEventListener('click', () => {
+    const cb = confirmCallback; confirmCallback = null; closeModal('confirmModal');
+    if (typeof cb === 'function') cb();
+  });
+
+  function copyTextFallback(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => showToast('Link absensi berhasil disalin', 'success')).catch(() => fallbackCopy(text));
+    } else {
+      fallbackCopy(text);
+    }
+  }
+  function fallbackCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); showToast('Link absensi berhasil disalin', 'success'); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+
+  // NAVIGASI
+  const TAB_META = {
+    dashboard: { title: 'Dashboard Ringkasan', subtitle: 'Terhubung langsung ke database MySQL Laravel' },
+    kegiatan: { title: 'Manajemen Kegiatan', subtitle: 'Kelola jadwal, lokasi GPS, radius, opsi foto, dan QR Code kegiatan' },
+    laporan: { title: 'Laporan Kehadiran', subtitle: 'Pantau status kehadiran pegawai, bukti foto/TTD, cetak, dan export Excel' },
+    pegawai: { title: 'Manajemen Pegawai', subtitle: 'Kelola master data NIP pegawai serta impor/ekspor file Excel (.xlsx)' }
+  };
+
+  function switchTab(tab) {
+    currentTab = tab;
+    document.querySelectorAll('.tab-view').forEach((v) => v.classList.add('hidden'));
+    document.getElementById(`view-${tab}`).classList.remove('hidden');
+    document.querySelectorAll('.nav-btn').forEach((btn) => {
+      const active = btn.dataset.tab === tab;
+      btn.className = `nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition ${
+        active ? 'bg-white text-emerald-800 shadow-xs font-semibold' : 'text-emerald-100 hover:bg-white/10'
+      }`;
+    });
+    document.getElementById('pageTitle').textContent = TAB_META[tab].title;
+    document.getElementById('pageSubtitle').textContent = TAB_META[tab].subtitle;
+    closeMobileSidebar();
+    if (tab === 'laporan' && selectedLaporanKegiatanId) loadLaporan(selectedLaporanKegiatanId);
+    refreshIcons();
+  }
+
+  function openMobileSidebar() {
+    document.getElementById('sidebar').classList.remove('-translate-x-full');
+    document.getElementById('sidebarBackdrop').classList.remove('hidden');
+  }
+  function closeMobileSidebar() {
+    document.getElementById('sidebar').classList.add('-translate-x-full');
+    document.getElementById('sidebarBackdrop').classList.add('hidden');
+  }
+  document.getElementById('openSidebarBtn').addEventListener('click', openMobileSidebar);
+  document.getElementById('closeSidebarBtn').addEventListener('click', closeMobileSidebar);
+  document.getElementById('sidebarBackdrop').addEventListener('click', closeMobileSidebar);
+  document.querySelectorAll('.nav-btn').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+
+  // LOAD DATA
+  async function loadAllData() {
+    try {
+      const [kegRes, pegRes] = await Promise.all([
+        apiFetch('/admin/api/kegiatan'),
+        apiFetch('/admin/api/pegawai')
+      ]);
+      kegiatanList = kegRes.data || [];
+      pegawaiList = pegRes.data || [];
+
+      if (kegiatanList.length > 0 && !kegiatanList.some((k) => Number(k.id) === Number(selectedLaporanKegiatanId))) {
+        selectedLaporanKegiatanId = kegiatanList[0].id;
+      }
+
+      populateSatkerFilters();
+      renderDashboard();
+      renderKegiatan();
+      renderPegawai();
+      populateLaporanSelect();
+
+      if (currentTab === 'laporan' && selectedLaporanKegiatanId) {
+        await loadLaporan(selectedLaporanKegiatanId);
+      }
+      refreshIcons();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  document.getElementById('btnRefreshAll').addEventListener('click', async () => {
+    await loadAllData();
+    showToast('Data diperbarui dari server', 'success');
+  });
+
+  // DASHBOARD
+  function renderDashboard() {
+    document.getElementById('kpiTotalKegiatan').textContent = kegiatanList.length;
+    document.getElementById('kpiKegiatanAktif').textContent = kegiatanList.filter((k) => k.status === 'Aktif').length;
+    document.getElementById('kpiTotalPegawai').textContent = pegawaiList.length;
+    const totalAbsensi = kegiatanList.reduce((acc, k) => acc + (Number(k.absensis_count) || 0), 0);
+    document.getElementById('kpiTotalAbsensi').textContent = totalAbsensi;
+
+    const activeListEl = document.getElementById('dashActiveList');
+    const relevant = kegiatanList.filter((k) => k.status === 'Aktif' || k.status === 'Terjadwal');
+    if (relevant.length === 0) {
+      activeListEl.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">Belum ada kegiatan aktif atau terjadwal.</div>`;
+      return;
+    }
+
+    activeListEl.innerHTML = relevant.map((k) => `
+      <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 transition">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <p class="font-semibold text-sm text-slate-800 truncate">${escapeHtml(k.nama)}</p>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getStatusBadgeClass(k.status)}">${escapeHtml(k.status)}</span>
+            <span class="text-[10px] font-mono text-slate-400">${escapeHtml(k.kode_kegiatan)}</span>
+          </div>
+          <p class="text-xs text-slate-500 mt-1">${formatDateId(k.tanggal)} • ${formatTimeHHMM(k.jam_mulai)}-${formatTimeHHMM(k.jam_selesai)} WIB • ${escapeHtml(k.lokasi)}</p>
+          <p class="text-[11px] text-emerald-700 font-medium mt-0.5">${Number(k.absensis_count) || 0} / ${pegawaiList.length} pegawai sudah absen</p>
+        </div>
+        <div class="flex items-center gap-1.5 flex-shrink-0 flex-wrap">
+          <button type="button" onclick="openQrModal(${k.id})" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold">QR Code</button>
+          <button type="button" onclick="shareKegiatanWhatsApp(${k.id})" class="px-2.5 py-1.5 rounded-lg bg-[#25D366]/15 hover:bg-[#25D366]/25 text-emerald-800 text-xs font-semibold">Share WA</button>
+          <button type="button" onclick="copyKegiatanLink(${k.id})" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Salin Link</button>
+          <button type="button" onclick="openLaporanForKegiatan(${k.id})" class="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold">Laporan</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  // PETA ADMIN (ESRI TANPA API KEY)
+  let adminMap = null, adminMarker = null, adminCircle = null, adminStreetLayer = null, adminSatLayer = null;
+
+  function initAdminMap(lat, lng, radius) {
+    setTimeout(() => {
+      if (!adminMap) {
+        adminMap = L.map('adminMap', { center: [lat, lng], zoom: 16 });
+        adminStreetLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+          attribution: 'Tiles &copy; Esri', maxZoom: 19
+        });
+        const esriImg = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+          attribution: 'Tiles &copy; Esri', maxZoom: 19
+        });
+        const esriLabels = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+          attribution: 'Labels &copy; Esri', maxZoom: 19
+        });
+        adminSatLayer = L.layerGroup([esriImg, esriLabels]);
+        adminStreetLayer.addTo(adminMap);
+
+        adminMarker = L.marker([lat, lng], { draggable: true }).addTo(adminMap);
+        adminCircle = L.circle([lat, lng], {
+          color: '#059669', weight: 2, dashArray: '5, 5', fillColor: '#10b981', fillOpacity: 0.15, radius: radius
+        }).addTo(adminMap);
+
+        adminMarker.on('dragend', () => {
+          const pos = adminMarker.getLatLng();
+          updateAdminMapCoords(pos.lat, pos.lng);
+        });
+        adminMap.on('click', (e) => updateAdminMapCoords(e.latlng.lat, e.latlng.lng));
+
+        document.getElementById('adminMapStreetBtn').addEventListener('click', () => {
+          if (adminMap.hasLayer(adminSatLayer)) adminMap.removeLayer(adminSatLayer);
+          if (!adminMap.hasLayer(adminStreetLayer)) adminStreetLayer.addTo(adminMap);
+          document.getElementById('adminMapStreetBtn').className = 'px-2.5 py-1 text-[11px] font-semibold rounded-md bg-emerald-600 text-white';
+          document.getElementById('adminMapSatBtn').className = 'px-2.5 py-1 text-[11px] font-semibold rounded-md text-slate-600 hover:bg-slate-100';
+        });
+        document.getElementById('adminMapSatBtn').addEventListener('click', () => {
+          if (adminMap.hasLayer(adminStreetLayer)) adminMap.removeLayer(adminStreetLayer);
+          if (!adminMap.hasLayer(adminSatLayer)) adminSatLayer.addTo(adminMap);
+          document.getElementById('adminMapSatBtn').className = 'px-2.5 py-1 text-[11px] font-semibold rounded-md bg-emerald-600 text-white';
+          document.getElementById('adminMapStreetBtn').className = 'px-2.5 py-1 text-[11px] font-semibold rounded-md text-slate-600 hover:bg-slate-100';
+        });
+      } else {
+        adminMap.invalidateSize();
+        adminMap.setView([lat, lng], 16);
+        adminMarker.setLatLng([lat, lng]);
+        adminCircle.setLatLng([lat, lng]);
+        adminCircle.setRadius(radius);
+      }
+      setTimeout(() => {
+        adminMap.invalidateSize();
+        adminMap.setView([lat, lng], 16);
+      }, 120);
+    }, 180);
+  }
+
+  function updateAdminMapCoords(lat, lng) {
+    document.getElementById('kegLat').value = Number(lat).toFixed(6);
+    document.getElementById('kegLng').value = Number(lng).toFixed(6);
+    if (adminMarker) adminMarker.setLatLng([lat, lng]);
+    if (adminCircle) adminCircle.setLatLng([lat, lng]);
+  }
+
+  function syncManualCoords() {
+    const lat = parseFloat(document.getElementById('kegLat').value);
+    const lng = parseFloat(document.getElementById('kegLng').value);
+    if (!isNaN(lat) && !isNaN(lng) && adminMap) {
+      adminMarker.setLatLng([lat, lng]);
+      adminCircle.setLatLng([lat, lng]);
+      adminMap.panTo([lat, lng]);
+    }
+  }
+
+  document.getElementById('kegLat').addEventListener('change', syncManualCoords);
+  document.getElementById('kegLng').addEventListener('change', syncManualCoords);
+  document.getElementById('kegRadius').addEventListener('input', (e) => {
+    const r = parseInt(e.target.value, 10) || 100;
+    document.getElementById('kegRadiusLabel').textContent = r;
+    if (adminCircle) adminCircle.setRadius(r);
+  });
+
+  // PENCARIAN LOKASI & AUTO-PARSE KOORDINAT
+  const mapSearchInput = document.getElementById('adminMapSearchInput');
+  const mapSearchBtn = document.getElementById('adminMapSearchBtn');
+  const mapSearchResults = document.getElementById('adminMapSearchResults');
+
+  function hideMapSearchResults() {
+    mapSearchResults.classList.add('hidden');
+    mapSearchResults.innerHTML = '';
+  }
+
+  function parseCoordinatesFromText(raw) {
+    const text = String(raw || '').trim();
+    const gmapsMatch = text.match(/@(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
+    if (gmapsMatch) {
+      const lat = parseFloat(gmapsMatch[1]), lng = parseFloat(gmapsMatch[2]);
+      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) return { lat, lng };
+    }
+    const pairMatch = text.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
+    if (pairMatch) {
+      const lat = parseFloat(pairMatch[1]), lng = parseFloat(pairMatch[2]);
+      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) return { lat, lng };
+    }
+    return null;
+  }
+
+  function applySelectedLocation(name, lat, lng) {
+    const numLat = parseFloat(lat), numLng = parseFloat(lng);
+    if (isNaN(numLat) || isNaN(numLng)) return;
+    updateAdminMapCoords(numLat, numLng);
+    if (adminMap) adminMap.setView([numLat, numLng], 17, { animate: true });
+    if (name) {
+      document.getElementById('kegLokasi').value = name;
+      mapSearchInput.value = name;
+    }
+    hideMapSearchResults();
+    showToast(`Lokasi diatur ke ${name || `${numLat.toFixed(6)}, ${numLng.toFixed(6)}`}`, 'success');
+  }
+
+  async function searchLocationByName() {
+    const query = mapSearchInput.value.trim();
+    if (!query) return;
+
+    const coords = parseCoordinatesFromText(query);
+    if (coords) {
+      updateAdminMapCoords(coords.lat, coords.lng);
+      if (adminMap) adminMap.setView([coords.lat, coords.lng], 17, { animate: true });
+      hideMapSearchResults();
+      showToast(`Koordinat diterapkan: ${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}`, 'success');
+      return;
+    }
+
+    mapSearchResults.innerHTML = `<div class="p-3 text-xs text-slate-500 text-center">Mencari "${escapeHtml(query)}"...</div>`;
+    mapSearchResults.classList.remove('hidden');
+
+    let places = [];
+    try {
+      const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=6&lat=-7.6051&lon=111.9035`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.features)) {
+          places = data.features.map((f) => {
+            const p = f.properties || {};
+            return {
+              name: p.name || p.street || p.city || query,
+              detail: [p.street, p.district, p.city || p.county, p.state].filter(Boolean).join(', ') || 'Indonesia',
+              lat: f.geometry.coordinates[1],
+              lng: f.geometry.coordinates[0]
+            };
+          });
+        }
+      }
+    } catch (e) {}
+
+    if (places.length === 0) {
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&countrycodes=id&limit=5`);
+        if (res.ok) {
+          const data = await res.json();
+          places = (data || []).map((item) => {
+            const parts = String(item.display_name || '').split(',');
+            return {
+              name: parts[0]?.trim() || query,
+              detail: parts.slice(1, 4).join(',').trim() || item.display_name,
+              lat: parseFloat(item.lat),
+              lng: parseFloat(item.lon)
+            };
+          });
+        }
+      } catch (e) {}
+    }
+
+    if (places.length === 0) {
+      mapSearchResults.innerHTML = `<div class="p-3 text-xs text-slate-500 text-center">Lokasi tidak ditemukan. Klik langsung di peta atau paste koordinat.</div>`;
+      return;
+    }
+
+    mapSearchResults.innerHTML = places.map((p, idx) => `
+      <button type="button" data-idx="${idx}" class="map-search-item w-full text-left px-3.5 py-2.5 hover:bg-emerald-50 transition flex items-start gap-2.5">
+        <span class="w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center flex-shrink-0 mt-0.5 text-[10px]">📍</span>
+        <span class="min-w-0">
+          <span class="block text-xs font-semibold text-slate-800 truncate">${escapeHtml(p.name)}</span>
+          <span class="block text-[11px] text-slate-500 truncate">${escapeHtml(p.detail)}</span>
+        </span>
+      </button>
+    `).join('');
+
+    mapSearchResults.querySelectorAll('.map-search-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const picked = places[Number(btn.dataset.idx)];
+        if (picked) applySelectedLocation(picked.name, picked.lat, picked.lng);
+      });
+    });
+  }
+
+  mapSearchInput.addEventListener('input', () => {
+    const coords = parseCoordinatesFromText(mapSearchInput.value);
+    if (coords) {
+      updateAdminMapCoords(coords.lat, coords.lng);
+      if (adminMap) adminMap.setView([coords.lat, coords.lng], 17, { animate: true });
+      hideMapSearchResults();
+    }
+  });
+  mapSearchBtn.addEventListener('click', searchLocationByName);
+  mapSearchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); searchLocationByName(); } });
+  document.addEventListener('click', (e) => {
+    if (!mapSearchResults.contains(e.target) && e.target !== mapSearchInput && e.target !== mapSearchBtn) hideMapSearchResults();
+  });
+  document.querySelectorAll('.quick-loc-btn').forEach((btn) => {
+    btn.addEventListener('click', () => applySelectedLocation(btn.dataset.name, btn.dataset.lat, btn.dataset.lng));
+  });
+
+  function updateGpsSectionVisibility() {
+    const isGpsOn = document.getElementById('kegValidasiGps').checked;
+    document.getElementById('kegGpsSection').classList.toggle('hidden', !isGpsOn);
+    const note = document.getElementById('kegGpsDisabledNote');
+    note.classList.toggle('hidden', isGpsOn);
+    note.classList.toggle('flex', !isGpsOn);
+    document.getElementById('kegLat').required = isGpsOn;
+    document.getElementById('kegLng').required = isGpsOn;
+    if (isGpsOn && adminMap) setTimeout(() => adminMap.invalidateSize(), 150);
+  }
+  document.getElementById('kegValidasiGps').addEventListener('change', updateGpsSectionVisibility);
+
+  // KEGIATAN
+  function renderKegiatan() {
+    const q = document.getElementById('searchKegiatan').value.trim().toLowerCase();
+    const statusFilter = document.getElementById('filterStatusKegiatan').value;
+    const filtered = kegiatanList.filter((k) => {
+      const matchQ = !q || k.nama.toLowerCase().includes(q) || k.lokasi.toLowerCase().includes(q) || (k.kode_kegiatan || '').toLowerCase().includes(q);
+      const matchS = statusFilter === 'ALL' || k.status === statusFilter;
+      return matchQ && matchS;
+    });
+
+    const tbody = document.getElementById('kegiatanTableBody');
+    const cardList = document.getElementById('kegiatanCardList');
+    if (filtered.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" class="py-10 text-center text-xs text-slate-400">Tidak ada kegiatan.</td></tr>`;
+      cardList.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-6 text-center text-xs text-slate-400">Tidak ada kegiatan.</div>`;
+      return;
+    }
+
+    tbody.innerHTML = filtered.map((k) => {
+      const fotoOn = Boolean(k.aktif_foto);
+      const gpsOn = Boolean(k.validasi_gps);
+      return `
+        <tr class="hover:bg-slate-50/70 transition">
+          <td class="py-3.5 px-5">
+            <div class="flex items-center gap-2">
+              <p class="font-semibold text-slate-800">${escapeHtml(k.nama)}</p>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">${escapeHtml(k.kode_kegiatan)}</span>
+            </div>
+            <p class="text-xs text-slate-500 truncate max-w-xs">${escapeHtml(k.keterangan || '-')}</p>
+            <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
+              <button type="button" onclick="toggleKegiatanOption(${k.id}, 'aktif_foto')" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border transition ${fotoOn ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200'}">
+                <i data-lucide="${fotoOn ? 'camera' : 'camera-off'}" class="w-3 h-3"></i><span>Foto: ${fotoOn ? 'Aktif' : 'Nonaktif'}</span>
+              </button>
+              <button type="button" onclick="toggleKegiatanOption(${k.id}, 'validasi_gps')" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border transition ${gpsOn ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-500 border-slate-200'}">
+                <i data-lucide="${gpsOn ? 'map-pin' : 'map-pin-off'}" class="w-3 h-3"></i><span>GPS: ${gpsOn ? 'Aktif' : 'Nonaktif'}</span>
+              </button>
+            </div>
+          </td>
+          <td class="py-3.5 px-4 whitespace-nowrap text-xs text-slate-600">
+            <p class="font-semibold text-slate-700">${formatDateId(k.tanggal)}</p>
+            <p>${formatTimeHHMM(k.jam_mulai)} - ${formatTimeHHMM(k.jam_selesai)} WIB</p>
+          </td>
+          <td class="py-3.5 px-4 text-xs text-slate-600">
+            <p class="font-medium text-slate-700">${escapeHtml(k.lokasi)}</p>
+            <p class="text-[11px] text-slate-400 font-mono">${gpsOn ? `${Number(k.lat).toFixed(4)}, ${Number(k.lng).toFixed(4)} • ${k.radius}m` : 'Validasi GPS nonaktif'}</p>
+          </td>
+          <td class="py-3.5 px-4">
+            <button type="button" onclick="toggleKegiatanStatus(${k.id})" class="px-2.5 py-1 rounded-full text-xs font-semibold border ${getStatusBadgeClass(k.status)}">${escapeHtml(k.status)}</button>
+          </td>
+          <td class="py-3.5 px-5 text-right whitespace-nowrap">
+            <div class="inline-flex items-center gap-1">
+              <button type="button" onclick="openQrModal(${k.id})" title="QR Code" class="p-2 rounded-lg text-emerald-700 hover:bg-emerald-50"><i data-lucide="qr-code" class="w-4 h-4"></i></button>
+              <button type="button" onclick="shareKegiatanWhatsApp(${k.id})" title="Share ke WhatsApp" class="p-2 rounded-lg text-emerald-600 hover:bg-emerald-50"><i data-lucide="share-2" class="w-4 h-4"></i></button>
+              <button type="button" onclick="openLaporanForKegiatan(${k.id})" title="Laporan" class="p-2 rounded-lg text-blue-600 hover:bg-blue-50"><i data-lucide="clipboard-check" class="w-4 h-4"></i></button>
+              <button type="button" onclick="copyKegiatanLink(${k.id})" title="Salin Link" class="p-2 rounded-lg text-slate-600 hover:bg-slate-100"><i data-lucide="link" class="w-4 h-4"></i></button>
+              <button type="button" onclick="openEditKegiatan(${k.id})" title="Edit" class="p-2 rounded-lg text-slate-600 hover:bg-slate-100"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+              <button type="button" onclick="deleteKegiatan(${k.id})" title="Hapus" class="p-2 rounded-lg text-red-600 hover:bg-red-50"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    cardList.innerHTML = filtered.map((k) => {
+      const fotoOn = Boolean(k.aktif_foto);
+      const gpsOn = Boolean(k.validasi_gps);
+      return `
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <p class="font-bold text-slate-800 text-sm">${escapeHtml(k.nama)}</p>
+              <p class="text-xs text-slate-500 mt-0.5">${formatDateId(k.tanggal)} • ${formatTimeHHMM(k.jam_mulai)}-${formatTimeHHMM(k.jam_selesai)} WIB</p>
+            </div>
+            <button type="button" onclick="toggleKegiatanStatus(${k.id})" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${getStatusBadgeClass(k.status)}">${escapeHtml(k.status)}</button>
+          </div>
+          <p class="text-xs text-slate-600">${escapeHtml(k.lokasi)} ${gpsOn ? `(Radius ${k.radius}m)` : '(GPS Nonaktif)'}</p>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" onclick="toggleKegiatanOption(${k.id}, 'aktif_foto')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${fotoOn ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200'}">Foto: ${fotoOn ? 'Aktif' : 'Nonaktif'}</button>
+            <button type="button" onclick="toggleKegiatanOption(${k.id}, 'validasi_gps')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${gpsOn ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-500 border-slate-200'}">GPS: ${gpsOn ? 'Aktif' : 'Nonaktif'}</button>
+          </div>
+          <div class="pt-2 border-t border-slate-100 flex flex-wrap justify-end gap-1.5">
+            <button type="button" onclick="openQrModal(${k.id})" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-semibold">QR Code</button>
+            <button type="button" onclick="shareKegiatanWhatsApp(${k.id})" class="px-2.5 py-1.5 rounded-lg bg-[#25D366]/15 text-emerald-800 text-xs font-semibold">Share WA</button>
+            <button type="button" onclick="openLaporanForKegiatan(${k.id})" class="px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 text-xs font-semibold">Laporan</button>
+            <button type="button" onclick="copyKegiatanLink(${k.id})" class="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold">Link</button>
+            <button type="button" onclick="openEditKegiatan(${k.id})" class="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold">Edit</button>
+            <button type="button" onclick="deleteKegiatan(${k.id})" class="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-600 text-xs font-semibold">Hapus</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+    refreshIcons();
+  }
+
+  document.getElementById('searchKegiatan').addEventListener('input', renderKegiatan);
+  document.getElementById('filterStatusKegiatan').addEventListener('change', renderKegiatan);
+
+  document.getElementById('btnOpenAddKegiatan').addEventListener('click', () => {
+    document.getElementById('kegiatanModalTitle').textContent = 'Tambah Kegiatan Baru';
+    document.getElementById('kegId').value = '';
+    document.getElementById('kegNama').value = '';
+    document.getElementById('kegKeterangan').value = 'Silakan isi data kehadiran dengan benar';
+    document.getElementById('kegTanggal').value = new Date().toISOString().slice(0, 10);
+    document.getElementById('kegJamMulai').value = '07:30';
+    document.getElementById('kegJamSelesai').value = '16:00';
+    document.getElementById('kegLokasi').value = 'Alun-Alun Nganjuk';
+    document.getElementById('kegStatus').value = 'Aktif';
+    document.getElementById('kegAktifFoto').checked = true;
+    document.getElementById('kegValidasiGps').checked = true;
+    document.getElementById('kegLat').value = '-7.605100';
+    document.getElementById('kegLng').value = '111.903500';
+    document.getElementById('kegRadius').value = 100;
+    document.getElementById('kegRadiusLabel').textContent = '100';
+    mapSearchInput.value = '';
+    hideMapSearchResults();
+    openModal('kegiatanModal');
+    updateGpsSectionVisibility();
+    initAdminMap(-7.6051, 111.9035, 100);
+    refreshIcons();
+  });
+
+  function openEditKegiatan(id) {
+    const k = kegiatanList.find((item) => Number(item.id) === Number(id));
+    if (!k) return;
+    document.getElementById('kegiatanModalTitle').textContent = 'Edit Kegiatan';
+    document.getElementById('kegId').value = k.id;
+    document.getElementById('kegNama').value = k.nama;
+    document.getElementById('kegKeterangan').value = k.keterangan || '';
+    document.getElementById('kegTanggal').value = String(k.tanggal).slice(0, 10);
+    document.getElementById('kegJamMulai').value = formatTimeHHMM(k.jam_mulai);
+    document.getElementById('kegJamSelesai').value = formatTimeHHMM(k.jam_selesai);
+    document.getElementById('kegLokasi').value = k.lokasi;
+    document.getElementById('kegStatus').value = k.status;
+    document.getElementById('kegAktifFoto').checked = Boolean(k.aktif_foto);
+    document.getElementById('kegValidasiGps').checked = Boolean(k.validasi_gps);
+    document.getElementById('kegLat').value = Number(k.lat).toFixed(6);
+    document.getElementById('kegLng').value = Number(k.lng).toFixed(6);
+    document.getElementById('kegRadius').value = k.radius;
+    document.getElementById('kegRadiusLabel').textContent = k.radius;
+    mapSearchInput.value = '';
+    hideMapSearchResults();
+    openModal('kegiatanModal');
+    updateGpsSectionVisibility();
+    initAdminMap(Number(k.lat), Number(k.lng), Number(k.radius));
+    refreshIcons();
+  }
+
+  document.getElementById('kegiatanForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = document.getElementById('kegId').value;
+    const payload = {
+      nama: document.getElementById('kegNama').value.trim(),
+      keterangan: document.getElementById('kegKeterangan').value.trim(),
+      tanggal: document.getElementById('kegTanggal').value,
+      jam_mulai: document.getElementById('kegJamMulai').value,
+      jam_selesai: document.getElementById('kegJamSelesai').value,
+      lokasi: document.getElementById('kegLokasi').value.trim(),
+      lat: parseFloat(document.getElementById('kegLat').value) || -7.6051,
+      lng: parseFloat(document.getElementById('kegLng').value) || 111.9035,
+      radius: parseInt(document.getElementById('kegRadius').value, 10) || 100,
+      status: document.getElementById('kegStatus').value,
+      aktif_foto: document.getElementById('kegAktifFoto').checked,
+      validasi_gps: document.getElementById('kegValidasiGps').checked
+    };
+
+    try {
+      if (id) {
+        await apiFetch(`/admin/api/kegiatan/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+        showToast('Kegiatan berhasil diperbarui', 'success');
+      } else {
+        const res = await apiFetch('/admin/api/kegiatan', { method: 'POST', body: JSON.stringify(payload) });
+        if (res.data?.id) selectedLaporanKegiatanId = res.data.id;
+        showToast('Kegiatan baru berhasil ditambahkan', 'success');
+      }
+      closeModal('kegiatanModal');
+      await loadAllData();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  async function toggleKegiatanStatus(id) {
+    try {
+      await apiFetch(`/admin/api/kegiatan/${id}/toggle-status`, { method: 'PATCH' });
+      await loadAllData();
+      showToast('Status kegiatan diperbarui', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function toggleKegiatanOption(id, field) {
+    try {
+      await apiFetch(`/admin/api/kegiatan/${id}/toggle-option`, { method: 'PATCH', body: JSON.stringify({ field }) });
+      await loadAllData();
+      showToast('Pengaturan kegiatan diperbarui', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  function deleteKegiatan(id) {
+    const k = kegiatanList.find((item) => Number(item.id) === Number(id));
+    if (!k) return;
+    showConfirm('Hapus Kegiatan?', `Kegiatan "${k.nama}" beserta seluruh data kehadirannya akan dihapus permanen.`, async () => {
+      try {
+        await apiFetch(`/admin/api/kegiatan/${id}`, { method: 'DELETE' });
+        await loadAllData();
+        showToast('Kegiatan berhasil dihapus', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  }
+
+  function copyKegiatanLink(id) {
+    const k = kegiatanList.find((item) => Number(item.id) === Number(id));
+    if (k) copyTextFallback(getKegiatanUrl(k));
+  }
+
+  // QR CODE MODAL
+  function openQrModal(id) {
+    const k = kegiatanList.find((item) => Number(item.id) === Number(id));
+    if (!k) return;
+    currentQrKegiatan = k;
+    const url = getKegiatanUrl(k);
+    document.getElementById('qrModalTitle').textContent = k.nama;
+    document.getElementById('qrModalSubtitle').textContent = `${formatDateLongId(k.tanggal)} • ${formatTimeHHMM(k.jam_mulai)}-${formatTimeHHMM(k.jam_selesai)} WIB • ${k.lokasi}`;
+    document.getElementById('qrLinkInput').value = url;
+    document.getElementById('btnQrOpenLink').href = url;
+
+    const notice = document.getElementById('qrStatusNotice');
+    if (k.status === 'Aktif') {
+      notice.className = 'rounded-xl px-3.5 py-2.5 text-xs font-medium text-left flex items-start gap-2 border bg-emerald-50 border-emerald-200 text-emerald-800';
+      notice.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5"></i><span><strong>Link Aktif:</strong> Peserta dapat mengisi absensi sesuai jadwal (${formatTimeHHMM(k.jam_mulai)}-${formatTimeHHMM(k.jam_selesai)} WIB).</span>`;
+    } else if (k.status === 'Terjadwal') {
+      notice.className = 'rounded-xl px-3.5 py-2.5 text-xs font-medium text-left flex items-start gap-2 border bg-blue-50 border-blue-200 text-blue-800';
+      notice.innerHTML = `<i data-lucide="clock" class="w-4 h-4 text-blue-600 flex-shrink-0 mt-0.5"></i><span><strong>Belum Mulai:</strong> Link menampilkan hitung mundur hingga kegiatan dimulai.</span>`;
+    } else {
+      notice.className = 'rounded-xl px-3.5 py-2.5 text-xs font-medium text-left flex items-start gap-2 border bg-slate-100 border-slate-200 text-slate-700';
+      notice.innerHTML = `<i data-lucide="lock" class="w-4 h-4 text-slate-500 flex-shrink-0 mt-0.5"></i><span><strong>Sudah Selesai:</strong> Formulir absensi otomatis dikunci.</span>`;
+    }
+
+    new QRious({
+      element: document.getElementById('qrCanvas'),
+      value: url, size: 220, level: 'H', foreground: '#064e3b', background: '#ffffff'
+    });
+    openModal('qrModal');
+    refreshIcons();
+  }
+
+  document.getElementById('btnQrCopyLink').addEventListener('click', () => {
+    if (currentQrKegiatan) copyTextFallback(getKegiatanUrl(currentQrKegiatan));
+  });
+  document.getElementById('btnQrShareWa').addEventListener('click', () => {
+    if (currentQrKegiatan) shareKegiatanWhatsApp(currentQrKegiatan.id);
+  });
+  document.getElementById('btnQrDownloadPng').addEventListener('click', () => {
+    if (!currentQrKegiatan) return;
+    const poster = document.createElement('canvas');
+    poster.width = 800; poster.height = 1040;
+    const ctx = poster.getContext('2d');
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 800, 1040);
+    const grad = ctx.createLinearGradient(0, 0, 800, 210);
+    grad.addColorStop(0, '#007A4D'); grad.addColorStop(1, '#005C3A');
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, 800, 210);
+    ctx.fillStyle = '#facc15'; ctx.fillRect(0, 204, 800, 6);
+    ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
+    ctx.font = '700 26px Inter, sans-serif';
+    ctx.fillText('KANTOR KEMENTERIAN AGAMA KAB. NGANJUK', 400, 88);
+    ctx.font = '600 20px Inter, sans-serif'; ctx.fillStyle = '#d1fae5';
+    ctx.fillText('SCAN QR CODE UNTUK ABSENSI KEHADIRAN', 400, 132);
+    ctx.fillStyle = '#0f172a'; ctx.font = '700 30px Inter, sans-serif';
+    ctx.fillText(currentQrKegiatan.nama.slice(0, 42), 400, 285);
+    ctx.fillStyle = '#475569'; ctx.font = '500 20px Inter, sans-serif';
+    ctx.fillText(`${formatDateLongId(currentQrKegiatan.tanggal)} • ${formatTimeHHMM(currentQrKegiatan.jam_mulai)} - ${formatTimeHHMM(currentQrKegiatan.jam_selesai)} WIB`, 400, 326);
+    ctx.fillText(currentQrKegiatan.lokasi, 400, 360);
+
+    const qrTemp = document.createElement('canvas');
+    new QRious({ element: qrTemp, value: getKegiatanUrl(currentQrKegiatan), size: 460, level: 'H', foreground: '#064e3b', background: '#ffffff' });
+    ctx.strokeStyle = '#d1fae5'; ctx.lineWidth = 4; ctx.strokeRect(150, 400, 500, 500);
+    ctx.drawImage(qrTemp, 170, 420, 460, 460);
+    ctx.fillStyle = '#64748b'; ctx.font = '500 16px Inter, sans-serif';
+    ctx.fillText(getKegiatanUrl(currentQrKegiatan), 400, 955);
+
+    const link = document.createElement('a');
+    link.download = `QR_${currentQrKegiatan.kode_kegiatan}.png`;
+    link.href = poster.toDataURL('image/png');
+    link.click();
+  });
+  document.getElementById('btnQrPrint').addEventListener('click', () => {
+    if (!currentQrKegiatan) return;
+    const qrDataUrl = document.getElementById('qrCanvas').toDataURL('image/png');
+    document.getElementById('printArea').innerHTML = `
+      <div style="text-align:center; max-width:600px; margin:0 auto; font-family:Inter,sans-serif; padding:24px; border:2px solid #047857; border-radius:16px;">
+        <img src="${LOGO_URL}" style="width:64px; height:64px; object-fit:contain; margin:0 auto 10px;" />
+        <h2 style="margin:0; color:#065f46; font-size:20px;">KANTOR KEMENTERIAN AGAMA KAB. NGANJUK</h2>
+        <p style="margin:6px 0 20px; color:#475569; font-size:13px;">QR CODE FORM ABSENSI KEGIATAN</p>
+        <h1 style="margin:0 0 8px; font-size:24px; color:#0f172a;">${escapeHtml(currentQrKegiatan.nama)}</h1>
+        <p style="margin:0 0 24px; color:#475569; font-size:14px;">${formatDateLongId(currentQrKegiatan.tanggal)} • ${formatTimeHHMM(currentQrKegiatan.jam_mulai)}-${formatTimeHHMM(currentQrKegiatan.jam_selesai)} WIB • ${escapeHtml(currentQrKegiatan.lokasi)}</p>
+        <img src="${qrDataUrl}" style="width:280px; height:280px; margin:0 auto; border:1px solid #e2e8f0; padding:12px; border-radius:12px;" />
+        <p style="margin:20px 0 0; font-size:12px; color:#64748b; word-break:break-all;">${escapeHtml(getKegiatanUrl(currentQrKegiatan))}</p>
+      </div>
+    `;
+    window.print();
+  });
+
+  // LAPORAN KEHADIRAN
+  function openLaporanForKegiatan(id) {
+    selectedLaporanKegiatanId = id;
+    switchTab('laporan');
+  }
+
+  function populateLaporanSelect() {
+    const sel = document.getElementById('selectLaporanKegiatan');
+    if (kegiatanList.length === 0) {
+      sel.innerHTML = `<option value="">Belum ada kegiatan</option>`;
+      return;
+    }
+    sel.innerHTML = kegiatanList.map((k) =>
+      `<option value="${k.id}" ${Number(k.id) === Number(selectedLaporanKegiatanId) ? 'selected' : ''}>${escapeHtml(k.nama)} (${formatDateId(k.tanggal)})</option>`
+    ).join('');
+  }
+
+  async function loadLaporan(kegiatanId) {
+    if (!kegiatanId) return;
+    try {
+      currentLaporanData = await apiFetch(`/admin/api/laporan/${kegiatanId}`);
+      renderLaporan();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  function getFilteredLaporanRows() {
+    if (!currentLaporanData) return [];
+    const allRows = currentLaporanData.rows || [];
+    const q = document.getElementById('searchLaporan').value.trim().toLowerCase();
+    const statusF = document.getElementById('filterLaporanStatus').value;
+    return allRows.filter((r) => {
+      const matchQ = !q || r.nip.includes(q) || r.nama.toLowerCase().includes(q) || r.jabatan.toLowerCase().includes(q);
+      const matchS = statusF === 'ALL' || (statusF === 'HADIR' && r.sudah_absen) || (statusF === 'BELUM' && !r.sudah_absen);
+      const matchSat = selectedLaporanSatkers.size === 0 || selectedLaporanSatkers.has(r.satuan_kerja);
+      return matchQ && matchS && matchSat;
+    });
+  }
+
+  function renderLaporan() {
+    if (!currentLaporanData) return;
+    const keg = currentLaporanData.kegiatan;
+    const allRows = currentLaporanData.rows || [];
+
+    document.getElementById('laporanKegiatanMeta').innerHTML = `
+      <span class="font-semibold text-slate-700">${escapeHtml(keg.nama)}</span>
+      <span>• ${formatDateLongId(keg.tanggal)} (${formatTimeHHMM(keg.jam_mulai)}-${formatTimeHHMM(keg.jam_selesai)} WIB)</span>
+      <span>• ${escapeHtml(keg.lokasi)} ${keg.validasi_gps ? `(Radius ${keg.radius}m)` : ''}</span>
+      <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getStatusBadgeClass(keg.status)}">${escapeHtml(keg.status)}</span>
+    `;
+
+    // KPI mengikuti filter Satuan Kerja yang dipilih
+    const satkerRows = selectedLaporanSatkers.size === 0
+      ? allRows
+      : allRows.filter((r) => selectedLaporanSatkers.has(r.satuan_kerja));
+
+    const kpiTotal = satkerRows.length;
+    const kpiHadir = satkerRows.filter((r) => r.sudah_absen).length;
+    const kpiBelum = Math.max(0, kpiTotal - kpiHadir);
+    const kpiPersen = kpiTotal > 0 ? Math.round((kpiHadir / kpiTotal) * 100) : 0;
+
+    document.getElementById('lapKpiTotal').textContent = kpiTotal;
+    document.getElementById('lapKpiHadir').textContent = kpiHadir;
+    document.getElementById('lapKpiBelum').textContent = kpiBelum;
+    document.getElementById('lapPersenText').textContent = `${kpiPersen}%`;
+    document.getElementById('lapProgressBar').style.width = `${kpiPersen}%`;
+
+    const rows = getFilteredLaporanRows();
+    const tbody = document.getElementById('laporanTableBody');
+    if (rows.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" class="py-10 text-center text-xs text-slate-400">Tidak ada data pegawai sesuai filter.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = rows.map((r) => `
+      <tr class="hover:bg-slate-50/70 transition">
+        <td class="py-3 px-4">
+          <p class="font-semibold text-slate-800">${escapeHtml(r.nama)}</p>
+          <p class="text-[11px] font-mono text-slate-500">${escapeHtml(r.nip)}</p>
+        </td>
+        <td class="py-3 px-4 text-xs">
+          <p class="font-medium text-slate-700">${escapeHtml(r.jabatan)}</p>
+          <p class="text-slate-500">${escapeHtml(r.satuan_kerja)}</p>
+        </td>
+        <td class="py-3 px-4">
+          ${r.sudah_absen
+            ? `<span class="inline-flex px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Sudah Absen</span>`
+            : `<span class="inline-flex px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">Belum Absen</span>`}
+        </td>
+        <td class="py-3 px-4 text-xs text-slate-600">
+          ${r.absensi
+            ? `<p class="font-medium text-slate-700">${escapeHtml(r.absensi.waktu)}</p>
+               <p class="text-[11px] text-slate-500">${escapeHtml(r.absensi.metode_foto)} • ${keg.validasi_gps ? `Jarak ${r.absensi.jarak_meter}m` : 'GPS Nonaktif'}</p>`
+            : `<span class="text-slate-400">-</span>`}
+        </td>
+        <td class="py-3 px-4 text-right">
+          ${r.absensi
+            ? `<button type="button" onclick="openDetailAbsensi('${escapeHtml(r.nip)}')" class="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold">Lihat Bukti</button>`
+            : `<span class="text-xs text-slate-300">-</span>`}
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  function resolveStorageUrl(path) {
+    if (!path) return '';
+    if (path.startsWith('http')) return path;
+    return `${BASE_URL}${path.startsWith('/') ? '' : '/'}${path}`;
+  }
+
+  function openDetailAbsensi(nip) {
+    if (!currentLaporanData) return;
+    const row = (currentLaporanData.rows || []).find((r) => r.nip === nip);
+    if (!row || !row.absensi) return;
+    const a = row.absensi;
+    const fotoUrl = resolveStorageUrl(a.foto_url);
+    const ttdUrl = resolveStorageUrl(a.ttd_url);
+    document.getElementById('detailAbsensiBody').innerHTML = `
+      <div class="bg-slate-50 rounded-xl p-3.5 border border-slate-200/80 space-y-1.5">
+        <div class="flex justify-between gap-2"><span class="text-slate-500">Nama</span><span class="font-semibold text-slate-800 text-right">${escapeHtml(row.nama)}</span></div>
+        <div class="flex justify-between gap-2"><span class="text-slate-500">NIP</span><span class="font-mono font-semibold text-slate-800">${escapeHtml(row.nip)}</span></div>
+        <div class="flex justify-between gap-2"><span class="text-slate-500">Satuan Kerja</span><span class="font-medium text-slate-700 text-right">${escapeHtml(row.satuan_kerja)}</span></div>
+        <div class="flex justify-between gap-2"><span class="text-slate-500">Waktu Absen</span><span class="font-semibold text-emerald-700">${escapeHtml(a.waktu)}</span></div>
+        <div class="flex justify-between gap-2"><span class="text-slate-500">Metode &amp; Jarak</span><span class="font-medium text-slate-700">${escapeHtml(a.metode_foto)} (${a.jarak_meter}m)</span></div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div class="rounded-xl border border-slate-200 p-2 text-center bg-slate-50">
+          <p class="text-[11px] font-semibold text-slate-600 mb-1.5">Foto Kehadiran</p>
+          ${fotoUrl
+            ? `<a href="${fotoUrl}" target="_blank"><img src="${fotoUrl}" alt="Foto" class="w-full h-28 object-cover rounded-lg bg-black" /></a>`
+            : `<div class="h-28 flex items-center justify-center text-xs text-slate-400">Tanpa Foto</div>`}
+        </div>
+        <div class="rounded-xl border border-slate-200 p-2 text-center bg-white">
+          <p class="text-[11px] font-semibold text-slate-600 mb-1.5">Tanda Tangan</p>
+          <img src="${ttdUrl}" alt="TTD" class="w-full h-28 object-contain rounded-lg border border-dashed border-slate-200 p-1" />
+        </div>
+      </div>
+    `;
+    openModal('detailAbsensiModal');
+  }
+
+  document.getElementById('selectLaporanKegiatan').addEventListener('change', (e) => {
+    selectedLaporanKegiatanId = e.target.value;
+    loadLaporan(selectedLaporanKegiatanId);
+  });
+  document.getElementById('searchLaporan').addEventListener('input', renderLaporan);
+  document.getElementById('filterLaporanStatus').addEventListener('change', renderLaporan);
+  document.getElementById('btnLaporanQr').addEventListener('click', () => { if (selectedLaporanKegiatanId) openQrModal(selectedLaporanKegiatanId); });
+
+  // MULTI-SELECT SATUAN KERJA
+  const lapSatkerWrap = document.getElementById('laporanSatkerDropdownWrap');
+  const lapSatkerBtn = document.getElementById('laporanSatkerDropdownBtn');
+  const lapSatkerMenu = document.getElementById('laporanSatkerDropdownMenu');
+
+  lapSatkerBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    lapSatkerMenu.classList.toggle('hidden');
+    if (!lapSatkerMenu.classList.contains('hidden')) document.getElementById('laporanSatkerSearch').focus();
+  });
+  document.addEventListener('click', (e) => {
+    if (lapSatkerWrap && !lapSatkerWrap.contains(e.target)) lapSatkerMenu.classList.add('hidden');
+  });
+  document.getElementById('laporanSatkerSearch').addEventListener('input', renderLaporanSatkerOptions);
+  document.getElementById('btnSatkerSelectAll').addEventListener('click', () => {
+    allSatkerOptions.forEach((s) => selectedLaporanSatkers.add(s));
+    updateLaporanSatkerLabel();
+    renderLaporanSatkerOptions();
+    renderLaporan();
+  });
+  document.getElementById('btnSatkerReset').addEventListener('click', () => {
+    selectedLaporanSatkers.clear();
+    updateLaporanSatkerLabel();
+    renderLaporanSatkerOptions();
+    renderLaporan();
+  });
+
+  document.getElementById('btnExportLaporanXlsx').addEventListener('click', () => {
+    if (!currentLaporanData || typeof XLSX === 'undefined') return;
+    const keg = currentLaporanData.kegiatan;
+    const filteredRows = getFilteredLaporanRows();
+    if (filteredRows.length === 0) return showToast('Tidak ada data sesuai filter untuk diexport.', 'error');
+    const data = filteredRows.map((r, idx) => ({
+      No: idx + 1,
+      NIP: r.nip,
+      Nama: r.nama,
+      Jabatan: r.jabatan,
+      'Satuan Kerja': r.satuan_kerja,
+      Status: r.sudah_absen ? 'Sudah Absen' : 'Belum Absen',
+      'Waktu Absen': r.absensi ? r.absensi.waktu : '-',
+      Metode: r.absensi ? r.absensi.metode_foto : '-',
+      'Jarak (m)': r.absensi ? r.absensi.jarak_meter : '-'
+    }));
+    const ws = XLSX.utils.json_to_sheet(data);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Laporan');
+    XLSX.writeFile(wb, `Laporan_${keg.kode_kegiatan}.xlsx`);
+  });
+
+  function preloadImageUrls(urls) {
+    const unique = [...new Set(urls.filter(Boolean))];
+    return Promise.all(unique.map((src) => new Promise((resolve) => {
+      const img = new Image();
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      img.onload = finish;
+      img.onerror = finish;
+      setTimeout(finish, 3000);
+      img.src = src;
+    })));
+  }
+
+  document.getElementById('btnPrintLaporan').addEventListener('click', async () => {
+    if (!currentLaporanData) return;
+    const keg = currentLaporanData.kegiatan;
+    const filteredRows = getFilteredLaporanRows();
+    if (filteredRows.length === 0) return showToast('Tidak ada data sesuai filter untuk dicetak.', 'error');
+
+    const ttdUrlsToPreload = [];
+    let rowsHtml = '';
+    for (let i = 0; i < filteredRows.length; i += 2) {
+      const r1 = filteredRows[i];
+      const r2 = filteredRows[i + 1] || null;
+      const no1 = i + 1, no2 = i + 2;
+
+      const ttd1 = (r1.sudah_absen && r1.absensi && r1.absensi.ttd_url) ? resolveStorageUrl(r1.absensi.ttd_url) : '';
+      const ttd2 = (r2 && r2.sudah_absen && r2.absensi && r2.absensi.ttd_url) ? resolveStorageUrl(r2.absensi.ttd_url) : '';
+      if (ttd1) ttdUrlsToPreload.push(ttd1);
+      if (ttd2) ttdUrlsToPreload.push(ttd2);
+
+      const img1Html = ttd1 ? `<img src="${ttd1}" alt="TTD ${no1}" loading="eager" style="max-height:42px; max-width:95%; object-fit:contain; display:block; margin:2px auto 0;" />` : '';
+      const img2Html = ttd2 ? `<img src="${ttd2}" alt="TTD ${no2}" loading="eager" style="max-height:42px; max-width:95%; object-fit:contain; display:block; margin:0 auto 2px;" />` : '';
+
+      if (r2) {
+        rowsHtml += `
+          <tr style="page-break-inside:avoid;">
+            <td style="border:1px solid #000; padding:5px 6px; text-align:center; height:30px;">${no1}</td>
+            <td style="border:1px solid #000; padding:5px 8px;">
+              <div style="font-weight:500;">${escapeHtml(r1.nama)}</div>
+              <div style="font-size:9px; color:#475569; font-family:monospace;">NIP. ${escapeHtml(r1.nip)}</div>
+            </td>
+            <td style="border:1px solid #000; padding:5px 8px;">${escapeHtml(r1.satuan_kerja)}</td>
+            <td style="border:1px solid #000; padding:5px 8px;">${escapeHtml(r1.jabatan)}</td>
+            <td rowspan="2" style="border:1px solid #000; padding:3px 5px; width:12%; vertical-align:top;">
+              <div style="font-size:10px; line-height:1;">${no1}</div>${img1Html}
+            </td>
+            <td rowspan="2" style="border:1px solid #000; padding:3px 5px; width:12%; vertical-align:bottom;">
+              ${img2Html}<div style="font-size:10px; line-height:1;">${no2}</div>
+            </td>
+          </tr>
+          <tr style="page-break-inside:avoid;">
+            <td style="border:1px solid #000; padding:5px 6px; text-align:center; height:30px;">${no2}</td>
+            <td style="border:1px solid #000; padding:5px 8px;">
+              <div style="font-weight:500;">${escapeHtml(r2.nama)}</div>
+              <div style="font-size:9px; color:#475569; font-family:monospace;">NIP. ${escapeHtml(r2.nip)}</div>
+            </td>
+            <td style="border:1px solid #000; padding:5px 8px;">${escapeHtml(r2.satuan_kerja)}</td>
+            <td style="border:1px solid #000; padding:5px 8px;">${escapeHtml(r2.jabatan)}</td>
+          </tr>
+        `;
+      } else {
+        rowsHtml += `
+          <tr style="page-break-inside:avoid;">
+            <td style="border:1px solid #000; padding:5px 6px; text-align:center; height:48px;">${no1}</td>
+            <td style="border:1px solid #000; padding:5px 8px;">
+              <div style="font-weight:500;">${escapeHtml(r1.nama)}</div>
+              <div style="font-size:9px; color:#475569; font-family:monospace;">NIP. ${escapeHtml(r1.nip)}</div>
+            </td>
+            <td style="border:1px solid #000; padding:5px 8px;">${escapeHtml(r1.satuan_kerja)}</td>
+            <td style="border:1px solid #000; padding:5px 8px;">${escapeHtml(r1.jabatan)}</td>
+            <td style="border:1px solid #000; padding:3px 5px; width:12%; vertical-align:top;">
+              <div style="font-size:10px; line-height:1;">${no1}</div>${img1Html}
+            </td>
+            <td style="border:1px solid #000; padding:3px 5px; width:12%;"></td>
+          </tr>
+        `;
+      }
+    }
+
+    document.getElementById('printArea').innerHTML = `
+      <div style="font-family:Arial, Helvetica, sans-serif; font-size:12px; color:#000; padding:8px 12px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">
+        <h2 style="text-align:center; margin:0 0 18px 0; font-size:15px; font-weight:700; letter-spacing:0.5px;">DAFTAR HADIR</h2>
+        <table style="width:100%; border-collapse:collapse; margin-bottom:16px; font-size:12px;">
+          <tr><td style="width:130px; padding:2px 4px;">Acara</td><td style="width:14px; padding:2px 4px;">:</td><td style="padding:2px 4px;">${escapeHtml(keg.nama)}</td></tr>
+          <tr><td style="padding:2px 4px;">Hari / Tanggal</td><td style="padding:2px 4px;">:</td><td style="padding:2px 4px;">${escapeHtml(formatDayDateLongId(keg.tanggal))}</td></tr>
+          <tr><td style="padding:2px 4px;">Tempat</td><td style="padding:2px 4px;">:</td><td style="padding:2px 4px;">${escapeHtml(keg.lokasi)}</td></tr>
+        </table>
+        <table style="width:100%; border-collapse:collapse; font-size:11px; border:1px solid #000;">
+          <thead style="display:table-header-group;">
+            <tr>
+              <th style="border:1px solid #000; padding:7px 5px; width:5%; text-align:center;">No.</th>
+              <th style="border:1px solid #000; padding:7px 8px; width:27%; text-align:center;">Nama</th>
+              <th style="border:1px solid #000; padding:7px 8px; width:24%; text-align:center;">Tempat Tugas</th>
+              <th style="border:1px solid #000; padding:7px 8px; width:20%; text-align:center;">Jabatan</th>
+              <th colspan="2" style="border:1px solid #000; padding:7px 8px; width:24%; text-align:center;">Tanda Tangan</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+        <div style="margin-top:28px; display:flex; justify-content:flex-end; page-break-inside:avoid;">
+          <div style="width:230px; text-align:left; font-size:12px;">
+            <p style="margin:0 0 68px 0;">Mengetahui,</p>
+            <div style="border-bottom:1px solid #000; width:200px;"></div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    if (ttdUrlsToPreload.length > 0) await preloadImageUrls(ttdUrlsToPreload);
+    window.print();
+  });
+
+  // MANAJEMEN PEGAWAI
+  function updateLaporanSatkerLabel() {
+    const labelEl = document.getElementById('laporanSatkerLabel');
+    if (!labelEl) return;
+    const count = selectedLaporanSatkers.size;
+    if (count === 0) labelEl.textContent = 'Semua Satuan Kerja';
+    else if (count === 1) labelEl.textContent = [...selectedLaporanSatkers][0];
+    else labelEl.textContent = `${count} Satuan Kerja dipilih`;
+  }
+
+  function renderLaporanSatkerOptions() {
+    const searchQ = (document.getElementById('laporanSatkerSearch')?.value || '').trim().toLowerCase();
+    const listEl = document.getElementById('laporanSatkerList');
+    if (!listEl) return;
+    const visible = allSatkerOptions.filter((s) => !searchQ || s.toLowerCase().includes(searchQ));
+    if (visible.length === 0) {
+      listEl.innerHTML = `<p class="px-3 py-2 text-xs text-slate-400 text-center">Satuan kerja tidak ditemukan</p>`;
+      return;
+    }
+    listEl.innerHTML = visible.map((s) => {
+      const checked = selectedLaporanSatkers.has(s) ? 'checked' : '';
+      return `
+        <label class="flex items-center gap-2.5 px-3 py-2 hover:bg-emerald-50/70 cursor-pointer text-xs text-slate-700 transition">
+          <input type="checkbox" class="lap-satker-cb rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" value="${escapeHtml(s)}" ${checked} />
+          <span class="truncate">${escapeHtml(s)}</span>
+        </label>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('.lap-satker-cb').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        if (cb.checked) selectedLaporanSatkers.add(cb.value);
+        else selectedLaporanSatkers.delete(cb.value);
+        updateLaporanSatkerLabel();
+        renderLaporan();
+      });
+    });
+  }
+
+  function populateSatkerFilters() {
+    allSatkerOptions = [...new Set(pegawaiList.map((p) => p.satuan_kerja).filter(Boolean))].sort();
+    const selPeg = document.getElementById('filterSatkerPegawai');
+    if (selPeg) {
+      const prev = selPeg.value || 'ALL';
+      selPeg.innerHTML = `<option value="ALL">Semua Satuan Kerja</option>` +
+        allSatkerOptions.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+      selPeg.value = allSatkerOptions.includes(prev) ? prev : 'ALL';
+    }
+    [...selectedLaporanSatkers].forEach((s) => {
+      if (!allSatkerOptions.includes(s)) selectedLaporanSatkers.delete(s);
+    });
+    updateLaporanSatkerLabel();
+    renderLaporanSatkerOptions();
+  }
+
+  function renderPegawai() {
+    const q = document.getElementById('searchPegawai').value.trim().toLowerCase();
+    const satkerF = document.getElementById('filterSatkerPegawai').value;
+    const filtered = pegawaiList.filter((p) => {
+      const matchQ = !q || p.nip.includes(q) || p.nama.toLowerCase().includes(q) || p.jabatan.toLowerCase().includes(q);
+      const matchS = satkerF === 'ALL' || p.satuan_kerja === satkerF;
+      return matchQ && matchS;
+    });
+
+    const tbody = document.getElementById('pegawaiTableBody');
+    if (filtered.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="6" class="py-10 text-center text-xs text-slate-400">Tidak ada data pegawai.</td></tr>`;
+    } else {
+      tbody.innerHTML = filtered.map((p) => `
+        <tr class="hover:bg-slate-50/70 transition">
+          <td class="py-3 px-4"><input type="checkbox" class="peg-check rounded border-slate-300 text-emerald-600" value="${escapeHtml(p.nip)}" ${selectedPegawaiNips.has(p.nip) ? 'checked' : ''} /></td>
+          <td class="py-3 px-4 font-mono text-xs font-semibold text-slate-700">${escapeHtml(p.nip)}</td>
+          <td class="py-3 px-4 font-semibold text-slate-800">${escapeHtml(p.nama)}</td>
+          <td class="py-3 px-4 text-xs text-slate-600">${escapeHtml(p.jabatan)}</td>
+          <td class="py-3 px-4 text-xs text-slate-600">${escapeHtml(p.satuan_kerja)}</td>
+          <td class="py-3 px-5 text-right whitespace-nowrap">
+            <button type="button" onclick="openEditPegawai(${p.id})" class="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+            <button type="button" onclick="deletePegawai(${p.id})" class="p-1.5 rounded-lg text-red-600 hover:bg-red-50"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    document.querySelectorAll('.peg-check').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        if (cb.checked) selectedPegawaiNips.add(cb.value); else selectedPegawaiNips.delete(cb.value);
+        updateBulkBar();
+      });
+    });
+    updateBulkBar();
+    refreshIcons();
+  }
+
+  function updateBulkBar() {
+    const bar = document.getElementById('bulkDeleteBar');
+    document.getElementById('selectedCountText').textContent = selectedPegawaiNips.size;
+    bar.classList.toggle('hidden', selectedPegawaiNips.size === 0);
+    bar.classList.toggle('flex', selectedPegawaiNips.size > 0);
+  }
+
+  document.getElementById('checkAllPegawai').addEventListener('change', (e) => {
+    document.querySelectorAll('.peg-check').forEach((cb) => {
+      cb.checked = e.target.checked;
+      if (cb.checked) selectedPegawaiNips.add(cb.value); else selectedPegawaiNips.delete(cb.value);
+    });
+    updateBulkBar();
+  });
+
+  document.getElementById('btnBulkDeletePegawai').addEventListener('click', () => {
+    const nips = [...selectedPegawaiNips];
+    if (nips.length === 0) return;
+    showConfirm('Hapus Pegawai Terpilih?', `${nips.length} data pegawai terpilih akan dihapus dari database.`, async () => {
+      try {
+        await apiFetch('/admin/api/pegawai/bulk-delete', { method: 'POST', body: JSON.stringify({ nips }) });
+        selectedPegawaiNips.clear();
+        document.getElementById('checkAllPegawai').checked = false;
+        await loadAllData();
+        showToast(`${nips.length} pegawai berhasil dihapus`, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+
+  document.getElementById('searchPegawai').addEventListener('input', renderPegawai);
+  document.getElementById('filterSatkerPegawai').addEventListener('change', renderPegawai);
+
+  document.getElementById('btnOpenAddPegawai').addEventListener('click', () => {
+    document.getElementById('pegawaiModalTitle').textContent = 'Tambah Pegawai';
+    document.getElementById('pegId').value = '';
+    document.getElementById('pegNip').value = '';
+    document.getElementById('pegNama').value = '';
+    document.getElementById('pegJabatan').value = '';
+    document.getElementById('pegSatker').value = '';
+    openModal('pegawaiModal');
+  });
+
+  function openEditPegawai(id) {
+    const p = pegawaiList.find((item) => Number(item.id) === Number(id));
+    if (!p) return;
+    document.getElementById('pegawaiModalTitle').textContent = 'Edit Pegawai';
+    document.getElementById('pegId').value = p.id;
+    document.getElementById('pegNip').value = p.nip;
+    document.getElementById('pegNama').value = p.nama;
+    document.getElementById('pegJabatan').value = p.jabatan;
+    document.getElementById('pegSatker').value = p.satuan_kerja;
+    openModal('pegawaiModal');
+  }
+
+  document.getElementById('pegNip').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); });
+
+  document.getElementById('pegawaiForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = document.getElementById('pegId').value;
+    const payload = {
+      nip: document.getElementById('pegNip').value.trim(),
+      nama: document.getElementById('pegNama').value.trim(),
+      jabatan: document.getElementById('pegJabatan').value.trim(),
+      satuan_kerja: document.getElementById('pegSatker').value.trim()
+    };
+    try {
+      if (id) {
+        await apiFetch(`/admin/api/pegawai/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+        showToast('Data pegawai diperbarui', 'success');
+      } else {
+        await apiFetch('/admin/api/pegawai', { method: 'POST', body: JSON.stringify(payload) });
+        showToast('Pegawai berhasil ditambahkan', 'success');
+      }
+      closeModal('pegawaiModal');
+      await loadAllData();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  function deletePegawai(id) {
+    const p = pegawaiList.find((item) => Number(item.id) === Number(id));
+    if (!p) return;
+    showConfirm('Hapus Pegawai?', `Hapus data pegawai "${p.nama}" (${p.nip})?`, async () => {
+      try {
+        await apiFetch(`/admin/api/pegawai/${id}`, { method: 'DELETE' });
+        selectedPegawaiNips.delete(p.nip);
+        await loadAllData();
+        showToast('Pegawai berhasil dihapus', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  }
+
+  // IMPOR / EKSPOR XLSX
+  document.getElementById('btnDownloadTemplateXlsx').addEventListener('click', () => {
+    if (typeof XLSX === 'undefined') return;
+    const sample = [{ NIP: '199105122020121004', Nama: 'Contoh Pegawai 1', Jabatan: 'Pranata Komputer', 'Satuan Kerja': 'Subbagian Tata Usaha' }];
+    const ws = XLSX.utils.json_to_sheet(sample);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Template Pegawai');
+    XLSX.writeFile(wb, 'Template_Import_Pegawai_Kemenag.xlsx');
+  });
+
+  document.getElementById('btnExportPegawaiXlsx').addEventListener('click', () => {
+    if (typeof XLSX === 'undefined') return;
+    const data = pegawaiList.map((p) => ({ NIP: p.nip, Nama: p.nama, Jabatan: p.jabatan, 'Satuan Kerja': p.satuan_kerja }));
+    const ws = XLSX.utils.json_to_sheet(data);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Data Pegawai');
+    XLSX.writeFile(wb, 'Data_Pegawai_Kemenag_Nganjuk.xlsx');
+  });
+
+  document.getElementById('btnOpenImportXlsx').addEventListener('click', () => {
+    parsedImportRows = [];
+    document.getElementById('xlsxFileInput').value = '';
+    document.getElementById('importPreviewWrap').classList.add('hidden');
+    document.getElementById('btnConfirmImport').disabled = true;
+    openModal('importModal');
+    refreshIcons();
+  });
+
+  function handleXlsxFile(file) {
+    if (!file || typeof XLSX === 'undefined') return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false });
+        parsedImportRows = rawRows.map((row) => {
+          const norm = {};
+          Object.keys(row).forEach((k) => { norm[k.trim().toLowerCase()] = String(row[k]).trim(); });
+          const nip = (norm['nip'] || '').replace(/\D/g, '');
+          const nama = norm['nama'] || norm['nama lengkap'] || '';
+          const jabatan = norm['jabatan'] || '';
+          const satuan_kerja = norm['satuan kerja'] || norm['satker'] || '';
+          const valid = /^\d{18}$/.test(nip) && nama.length > 0 && jabatan.length > 0 && satuan_kerja.length > 0;
+          const isDup = pegawaiList.some((p) => p.nip === nip);
+          return { nip, nama, jabatan, satuan_kerja, valid, isDup };
+        });
+        const validCount = parsedImportRows.filter((r) => r.valid).length;
+        document.getElementById('importSummaryText').textContent = `Ditemukan ${parsedImportRows.length} baris (${validCount} valid, ${parsedImportRows.length - validCount} tidak valid)`;
+        document.getElementById('importPreviewBody').innerHTML = parsedImportRows.slice(0, 50).map((r) => `
+          <tr class="${r.valid ? '' : 'bg-red-50/70'}">
+            <td class="py-1.5 px-3 font-mono">${escapeHtml(r.nip || '-')}</td>
+            <td class="py-1.5 px-3">${escapeHtml(r.nama || '-')}</td>
+            <td class="py-1.5 px-3">${escapeHtml(r.jabatan || '-')}</td>
+            <td class="py-1.5 px-3">${escapeHtml(r.satuan_kerja || '-')}</td>
+            <td class="py-1.5 px-3">
+              ${r.valid
+                ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">${r.isDup ? 'Duplikat' : 'Valid'}</span>`
+                : `<span class="px-1.5 py-0.5 rounded bg-red-100 text-red-700 font-semibold">Error</span>`}
+            </td>
+          </tr>
+        `).join('');
+        document.getElementById('importPreviewWrap').classList.remove('hidden');
+        document.getElementById('btnConfirmImport').disabled = validCount === 0;
+      } catch (err) {
+        showToast('Gagal membaca file XLSX.', 'error');
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  document.getElementById('xlsxFileInput').addEventListener('change', (e) => { if (e.target.files[0]) handleXlsxFile(e.target.files[0]); });
+  document.getElementById('btnConfirmImport').addEventListener('click', async () => {
+    const dupMode = document.querySelector('input[name="dupMode"]:checked').value;
+    const validRows = parsedImportRows.filter((r) => r.valid).map(({ nip, nama, jabatan, satuan_kerja }) => ({ nip, nama, jabatan, satuan_kerja }));
+    try {
+      const res = await apiFetch('/admin/api/pegawai/import', {
+        method: 'POST',
+        body: JSON.stringify({ dup_mode: dupMode, rows: validRows })
+      });
+      closeModal('importModal');
+      await loadAllData();
+      showToast(res.message || 'Impor selesai', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  window.addEventListener('load', () => {
+    switchTab('dashboard');
+    loadAllData();
+  });
+</script>
