@@ -11,7 +11,7 @@
   $ogDesc = $kegiatan
     ? "📅 {$ogTanggal} | 🕒 {$ogJam} | 📍 {$kegiatan->lokasi} — Kantor Kementerian Agama Kab. Nganjuk"
     : 'Formulir Absensi Digital Kantor Kementerian Agama Kabupaten Nganjuk';
-  $ogImage = asset('images/logo-kemenag.webp');
+  $ogImage = asset('images/logo-kemenag-og.png');
   $ogUrl = url()->current();
 @endphp
 <!DOCTYPE html>
@@ -22,7 +22,7 @@
   <meta name="csrf-token" content="{{ csrf_token() }}" />
   <title>{{ $ogTitle }} - Kemenag Kab. Nganjuk</title>
   <meta name="description" content="{{ $ogDesc }}" />
-  <link rel="icon" type="image/webp" href="{{ $ogImage }}" />
+  <link rel="icon" type="image/webp" href="{{ asset('images/logo-kemenag.webp') }}" />
 
   <!-- Open Graph / WhatsApp / Telegram Share Preview (Detail Kegiatan + Thumbnail Kecil) -->
   <meta property="og:type" content="website" />
@@ -31,8 +31,9 @@
   <meta property="og:title" content="{{ $ogTitle }}" />
   <meta property="og:description" content="{{ $ogDesc }}" />
   <meta property="og:image" content="{{ $ogImage }}" />
-  <meta property="og:image:width" content="256" />
-  <meta property="og:image:height" content="256" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="200" />
+  <meta property="og:image:height" content="200" />
   <meta property="og:image:alt" content="Logo Kemenag Kab. Nganjuk" />
 
   <!-- Twitter / X Card (summary = thumbnail kecil di samping, bukan banner besar) -->
