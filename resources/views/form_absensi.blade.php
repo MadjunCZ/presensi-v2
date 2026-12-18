@@ -11,7 +11,7 @@
   $ogDesc = $kegiatan
     ? "📅 {$ogTanggal} | 🕒 {$ogJam} | 📍 {$kegiatan->lokasi} — Kantor Kementerian Agama Kab. Nganjuk"
     : 'Formulir Absensi Digital Kantor Kementerian Agama Kabupaten Nganjuk';
-  $ogImage = asset('images/logo-kemenag-og.png');
+  $ogImage = asset('images/logo-kemenag-og.png') . '?v=144';
   $ogUrl = url()->current();
 @endphp
 <!DOCTYPE html>
@@ -32,8 +32,8 @@
   <meta property="og:description" content="{{ $ogDesc }}" />
   <meta property="og:image" content="{{ $ogImage }}" />
   <meta property="og:image:type" content="image/png" />
-  <meta property="og:image:width" content="200" />
-  <meta property="og:image:height" content="200" />
+  <meta property="og:image:width" content="144" />
+  <meta property="og:image:height" content="144" />
   <meta property="og:image:alt" content="Logo Kemenag Kab. Nganjuk" />
 
   <!-- Twitter / X Card (summary = thumbnail kecil di samping, bukan banner besar) -->
