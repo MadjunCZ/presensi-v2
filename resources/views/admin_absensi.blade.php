@@ -276,9 +276,23 @@
               <option value="HADIR">Sudah Absen</option>
               <option value="BELUM">Belum Absen</option>
             </select>
-            <select id="filterLaporanSatker" class="px-3.5 py-2 text-sm rounded-xl border border-slate-200 bg-white">
-              <option value="ALL">Semua Satuan Kerja</option>
-            </select>
+            <!-- Multi-Select Satuan Kerja -->
+            <div id="laporanSatkerDropdownWrap" class="relative sm:w-64">
+              <button type="button" id="laporanSatkerDropdownBtn" class="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-between gap-2 text-left transition">
+                <span id="laporanSatkerLabel" class="truncate text-slate-700">Semua Satuan Kerja</span>
+                <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 flex-shrink-0"></i>
+              </button>
+              <div id="laporanSatkerDropdownMenu" class="hidden absolute right-0 top-full mt-1.5 w-full sm:w-72 z-30 bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden">
+                <div class="p-2 border-b border-slate-100 space-y-1.5">
+                  <input type="text" id="laporanSatkerSearch" placeholder="Cari satuan kerja..." class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-emerald-500" />
+                  <div class="flex items-center justify-between text-[11px] px-0.5">
+                    <button type="button" id="btnSatkerSelectAll" class="font-semibold text-emerald-700 hover:underline">Pilih Semua</button>
+                    <button type="button" id="btnSatkerReset" class="font-semibold text-slate-500 hover:text-red-600">Reset (Semua)</button>
+                  </div>
+                </div>
+                <div id="laporanSatkerList" class="max-h-56 overflow-y-auto divide-y divide-slate-50"></div>
+              </div>
+            </div>
           </div>
 
           <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
@@ -327,7 +341,7 @@
 
             <div id="bulkDeleteBar" class="hidden items-center justify-between px-3.5 py-2 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
               <span><strong id="selectedCountText">0</strong> pegawai dipilih</span>
-              <button type="button" id="btnBulkDeletePegawai" class="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold transition">
+              <button type="button" id="btnBulkDeletePegawai" class="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold">
                 <i data-lucide="trash-2" class="w-3.5 h-3.5"></i><span>Hapus Terpilih</span>
               </button>
             </div>
@@ -675,6 +689,8 @@
     let pegawaiList = [];
     let currentLaporanData = null;
     let selectedLaporanKegiatanId = null;
+    let selectedLaporanSatkers = new Set();
+    let allSatkerOptions = [];
     let selectedPegawaiNips = new Set();
     let parsedImportRows = [];
     let currentQrKegiatan = null;
@@ -709,6 +725,16 @@
       const d = String(parseInt(parts[2], 10)).padStart(2, '0');
       const m = bulan[parseInt(parts[1], 10) - 1] || parts[1];
       return `${d} ${m} ${parts[0]}`;
+    }
+
+    function formatDayDateLongId(dateStr) {
+      if (!dateStr) return '-';
+      const clean = String(dateStr).slice(0, 10);
+      const parts = clean.split('-').map(Number);
+      if (parts.length !== 3 || parts.some(isNaN)) return clean;
+      const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+      const hari = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'][dt.getDay()] || '';
+      return `${hari}, ${formatDateLongId(clean)}`;
     }
 
     function formatTimeHHMM(timeStr) {
@@ -1475,7 +1501,6 @@
     function renderLaporan() {
       if (!currentLaporanData) return;
       const keg = currentLaporanData.kegiatan;
-      const kpi = currentLaporanData.kpi;
       const allRows = currentLaporanData.rows || [];
 
       document.getElementById('laporanKegiatanMeta').innerHTML = `
@@ -1484,22 +1509,24 @@
         <span>• ${escapeHtml(keg.lokasi)} ${keg.validasi_gps ? `(Radius ${keg.radius}m)` : ''}</span>
         <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getStatusBadgeClass(keg.status)}">${escapeHtml(keg.status)}</span>
       `;
-      document.getElementById('lapKpiTotal').textContent = kpi.total;
-      document.getElementById('lapKpiHadir').textContent = kpi.hadir;
-      document.getElementById('lapKpiBelum').textContent = kpi.belum;
-      document.getElementById('lapPersenText').textContent = `${kpi.persen}%`;
-      document.getElementById('lapProgressBar').style.width = `${kpi.persen}%`;
 
-      const q = document.getElementById('searchLaporan').value.trim().toLowerCase();
-      const statusF = document.getElementById('filterLaporanStatus').value;
-      const satkerF = document.getElementById('filterLaporanSatker').value;
+      // Hitung KPI sesuai filter Satuan Kerja yang dipilih (jika kosong = semua satker)
+      const satkerRows = selectedLaporanSatkers.size === 0
+        ? allRows
+        : allRows.filter((r) => selectedLaporanSatkers.has(r.satuan_kerja));
 
-      const rows = allRows.filter((r) => {
-        const matchQ = !q || r.nip.includes(q) || r.nama.toLowerCase().includes(q) || r.jabatan.toLowerCase().includes(q);
-        const matchS = statusF === 'ALL' || (statusF === 'HADIR' && r.sudah_absen) || (statusF === 'BELUM' && !r.sudah_absen);
-        const matchSat = satkerF === 'ALL' || r.satuan_kerja === satkerF;
-        return matchQ && matchS && matchSat;
-      });
+      const kpiTotal = satkerRows.length;
+      const kpiHadir = satkerRows.filter((r) => r.sudah_absen).length;
+      const kpiBelum = Math.max(0, kpiTotal - kpiHadir);
+      const kpiPersen = kpiTotal > 0 ? Math.round((kpiHadir / kpiTotal) * 100) : 0;
+
+      document.getElementById('lapKpiTotal').textContent = kpiTotal;
+      document.getElementById('lapKpiHadir').textContent = kpiHadir;
+      document.getElementById('lapKpiBelum').textContent = kpiBelum;
+      document.getElementById('lapPersenText').textContent = `${kpiPersen}%`;
+      document.getElementById('lapProgressBar').style.width = `${kpiPersen}%`;
+
+      const rows = getFilteredLaporanRows();
 
       const tbody = document.getElementById('laporanTableBody');
       if (rows.length === 0) {
@@ -1580,13 +1607,60 @@
     });
     document.getElementById('searchLaporan').addEventListener('input', renderLaporan);
     document.getElementById('filterLaporanStatus').addEventListener('change', renderLaporan);
-    document.getElementById('filterLaporanSatker').addEventListener('change', renderLaporan);
     document.getElementById('btnLaporanQr').addEventListener('click', () => { if (selectedLaporanKegiatanId) openQrModal(selectedLaporanKegiatanId); });
+
+    function getFilteredLaporanRows() {
+      if (!currentLaporanData) return [];
+      const allRows = currentLaporanData.rows || [];
+      const q = document.getElementById('searchLaporan').value.trim().toLowerCase();
+      const statusF = document.getElementById('filterLaporanStatus').value;
+      return allRows.filter((r) => {
+        const matchQ = !q || r.nip.includes(q) || r.nama.toLowerCase().includes(q) || r.jabatan.toLowerCase().includes(q);
+        const matchS = statusF === 'ALL' || (statusF === 'HADIR' && r.sudah_absen) || (statusF === 'BELUM' && !r.sudah_absen);
+        const matchSat = selectedLaporanSatkers.size === 0 || selectedLaporanSatkers.has(r.satuan_kerja);
+        return matchQ && matchS && matchSat;
+      });
+    }
+
+    const lapSatkerWrap = document.getElementById('laporanSatkerDropdownWrap');
+    const lapSatkerBtn = document.getElementById('laporanSatkerDropdownBtn');
+    const lapSatkerMenu = document.getElementById('laporanSatkerDropdownMenu');
+
+    lapSatkerBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      lapSatkerMenu.classList.toggle('hidden');
+      if (!lapSatkerMenu.classList.contains('hidden')) {
+        document.getElementById('laporanSatkerSearch').focus();
+      }
+    });
+    document.addEventListener('click', (e) => {
+      if (lapSatkerWrap && !lapSatkerWrap.contains(e.target)) {
+        lapSatkerMenu.classList.add('hidden');
+      }
+    });
+    document.getElementById('laporanSatkerSearch').addEventListener('input', renderLaporanSatkerOptions);
+    document.getElementById('btnSatkerSelectAll').addEventListener('click', () => {
+      allSatkerOptions.forEach((s) => selectedLaporanSatkers.add(s));
+      updateLaporanSatkerLabel();
+      renderLaporanSatkerOptions();
+      renderLaporan();
+    });
+    document.getElementById('btnSatkerReset').addEventListener('click', () => {
+      selectedLaporanSatkers.clear();
+      updateLaporanSatkerLabel();
+      renderLaporanSatkerOptions();
+      renderLaporan();
+    });
 
     document.getElementById('btnExportLaporanXlsx').addEventListener('click', () => {
       if (!currentLaporanData || typeof XLSX === 'undefined') return;
       const keg = currentLaporanData.kegiatan;
-      const data = (currentLaporanData.rows || []).map((r, idx) => ({
+      const filteredRows = getFilteredLaporanRows();
+      if (filteredRows.length === 0) {
+        showToast('Tidak ada data sesuai filter untuk diexport.', 'error');
+        return;
+      }
+      const data = filteredRows.map((r, idx) => ({
         No: idx + 1,
         NIP: r.nip,
         Nama: r.nama,
@@ -1603,59 +1677,212 @@
       XLSX.writeFile(wb, `Laporan_${keg.kode_kegiatan}.xlsx`);
     });
 
-    document.getElementById('btnPrintLaporan').addEventListener('click', () => {
+    function preloadImageUrls(urls) {
+      const unique = [...new Set(urls.filter(Boolean))];
+      return Promise.all(unique.map((src) => new Promise((resolve) => {
+        const img = new Image();
+        let done = false;
+        const finish = () => { if (!done) { done = true; resolve(); } };
+        img.onload = finish;
+        img.onerror = finish;
+        setTimeout(finish, 3000);
+        img.src = src;
+      })));
+    }
+
+    document.getElementById('btnPrintLaporan').addEventListener('click', async () => {
       if (!currentLaporanData) return;
       const keg = currentLaporanData.kegiatan;
-      const rowsHtml = (currentLaporanData.rows || []).map((r, idx) => `
-        <tr>
-          <td style="border:1px solid #cbd5e1; padding:6px 8px; text-align:center;">${idx + 1}</td>
-          <td style="border:1px solid #cbd5e1; padding:6px 8px; font-family:monospace;">${escapeHtml(r.nip)}</td>
-          <td style="border:1px solid #cbd5e1; padding:6px 8px;">${escapeHtml(r.nama)}</td>
-          <td style="border:1px solid #cbd5e1; padding:6px 8px;">${escapeHtml(r.jabatan)}</td>
-          <td style="border:1px solid #cbd5e1; padding:6px 8px;">${escapeHtml(r.satuan_kerja)}</td>
-          <td style="border:1px solid #cbd5e1; padding:6px 8px; text-align:center;">${r.sudah_absen ? 'Hadir' : 'Belum'}</td>
-          <td style="border:1px solid #cbd5e1; padding:6px 8px;">${r.absensi ? escapeHtml(r.absensi.waktu) : '-'}</td>
-        </tr>
-      `).join('');
+
+      // Ikuti semua filter aktif di halaman Laporan (Pencarian, Status, Multi Satuan Kerja)
+      const filteredRows = getFilteredLaporanRows();
+
+      if (filteredRows.length === 0) {
+        showToast('Tidak ada data sesuai filter untuk dicetak.', 'error');
+        return;
+      }
+
+      const ttdUrlsToPreload = [];
+      let rowsHtml = '';
+      for (let i = 0; i < filteredRows.length; i += 2) {
+        const r1 = filteredRows[i];
+        const r2 = filteredRows[i + 1] || null;
+        const no1 = i + 1;
+        const no2 = i + 2;
+
+        const ttd1 = (r1.sudah_absen && r1.absensi && r1.absensi.ttd_url) ? resolveStorageUrl(r1.absensi.ttd_url) : '';
+        const ttd2 = (r2 && r2.sudah_absen && r2.absensi && r2.absensi.ttd_url) ? resolveStorageUrl(r2.absensi.ttd_url) : '';
+        if (ttd1) ttdUrlsToPreload.push(ttd1);
+        if (ttd2) ttdUrlsToPreload.push(ttd2);
+
+        const img1Html = ttd1
+          ? `<img src="${ttd1}" alt="TTD ${no1}" loading="eager" style="max-height:42px; max-width:95%; object-fit:contain; display:block; margin:2px auto 0;" />`
+          : '';
+        const img2Html = ttd2
+          ? `<img src="${ttd2}" alt="TTD ${no2}" loading="eager" style="max-height:42px; max-width:95%; object-fit:contain; display:block; margin:0 auto 2px;" />`
+          : '';
+
+        if (r2) {
+          rowsHtml += `
+            <tr style="page-break-inside:avoid;">
+              <td style="border:1px solid #000; padding:5px 6px; text-align:center; height:30px;">${no1}</td>
+              <td style="border:1px solid #000; padding:5px 8px;">
+                <div style="font-weight:500;">${escapeHtml(r1.nama)}</div>
+                <div style="font-size:9px; color:#475569; font-family:monospace;">NIP. ${escapeHtml(r1.nip)}</div>
+              </td>
+              <td style="border:1px solid #000; padding:5px 8px;">${escapeHtml(r1.satuan_kerja)}</td>
+              <td style="border:1px solid #000; padding:5px 8px;">${escapeHtml(r1.jabatan)}</td>
+              <td rowspan="2" style="border:1px solid #000; padding:3px 5px; width:12%; vertical-align:top; position:relative;">
+                <div style="font-size:10px; line-height:1;">${no1}</div>
+                ${img1Html}
+              </td>
+              <td rowspan="2" style="border:1px solid #000; padding:3px 5px; width:12%; vertical-align:bottom; position:relative;">
+                ${img2Html}
+                <div style="font-size:10px; line-height:1;">${no2}</div>
+              </td>
+            </tr>
+            <tr style="page-break-inside:avoid;">
+              <td style="border:1px solid #000; padding:5px 6px; text-align:center; height:30px;">${no2}</td>
+              <td style="border:1px solid #000; padding:5px 8px;">
+                <div style="font-weight:500;">${escapeHtml(r2.nama)}</div>
+                <div style="font-size:9px; color:#475569; font-family:monospace;">NIP. ${escapeHtml(r2.nip)}</div>
+              </td>
+              <td style="border:1px solid #000; padding:5px 8px;">${escapeHtml(r2.satuan_kerja)}</td>
+              <td style="border:1px solid #000; padding:5px 8px;">${escapeHtml(r2.jabatan)}</td>
+            </tr>
+          `;
+        } else {
+          rowsHtml += `
+            <tr style="page-break-inside:avoid;">
+              <td style="border:1px solid #000; padding:5px 6px; text-align:center; height:48px;">${no1}</td>
+              <td style="border:1px solid #000; padding:5px 8px;">
+                <div style="font-weight:500;">${escapeHtml(r1.nama)}</div>
+                <div style="font-size:9px; color:#475569; font-family:monospace;">NIP. ${escapeHtml(r1.nip)}</div>
+              </td>
+              <td style="border:1px solid #000; padding:5px 8px;">${escapeHtml(r1.satuan_kerja)}</td>
+              <td style="border:1px solid #000; padding:5px 8px;">${escapeHtml(r1.jabatan)}</td>
+              <td style="border:1px solid #000; padding:3px 5px; width:12%; vertical-align:top; position:relative;">
+                <div style="font-size:10px; line-height:1;">${no1}</div>
+                ${img1Html}
+              </td>
+              <td style="border:1px solid #000; padding:3px 5px; width:12%;"></td>
+            </tr>
+          `;
+        }
+      }
+
       document.getElementById('printArea').innerHTML = `
-        <div style="font-family:Inter,sans-serif; font-size:12px;">
-          <div style="display:flex; align-items:center; justify-content:center; gap:14px; border-bottom:2px solid #0f172a; padding-bottom:10px; margin-bottom:16px;">
-            <img src="${LOGO_URL}" style="width:52px; height:52px; object-fit:contain;" />
-            <div style="text-align:center;">
-              <h2 style="margin:0; font-size:16px;">KANTOR KEMENTERIAN AGAMA KABUPATEN NGANJUK</h2>
-              <p style="margin:4px 0 0; font-size:12px;">DAFTAR HADIR KEGIATAN</p>
-            </div>
-          </div>
-          <p style="margin:2px 0;"><strong>Kegiatan:</strong> ${escapeHtml(keg.nama)}</p>
-          <p style="margin:2px 0;"><strong>Tanggal / Waktu:</strong> ${formatDateLongId(keg.tanggal)} (${formatTimeHHMM(keg.jam_mulai)} - ${formatTimeHHMM(keg.jam_selesai)} WIB)</p>
-          <p style="margin:2px 0 14px;"><strong>Lokasi:</strong> ${escapeHtml(keg.lokasi)}</p>
-          <table style="width:100%; border-collapse:collapse; font-size:11px;">
-            <thead><tr style="background:#f1f5f9;">
-              <th style="border:1px solid #cbd5e1; padding:6px 8px;">No</th>
-              <th style="border:1px solid #cbd5e1; padding:6px 8px;">NIP</th>
-              <th style="border:1px solid #cbd5e1; padding:6px 8px;">Nama</th>
-              <th style="border:1px solid #cbd5e1; padding:6px 8px;">Jabatan</th>
-              <th style="border:1px solid #cbd5e1; padding:6px 8px;">Satuan Kerja</th>
-              <th style="border:1px solid #cbd5e1; padding:6px 8px;">Status</th>
-              <th style="border:1px solid #cbd5e1; padding:6px 8px;">Waktu</th>
-            </tr></thead>
+        <div style="font-family:Arial, Helvetica, sans-serif; font-size:12px; color:#000; padding:8px 12px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">
+          <h2 style="text-align:center; margin:0 0 18px 0; font-size:15px; font-weight:700; letter-spacing:0.5px;">DAFTAR HADIR</h2>
+
+          <table style="width:100%; border-collapse:collapse; margin-bottom:16px; font-size:12px;">
+            <tr>
+              <td style="width:130px; padding:2px 4px;">Acara</td>
+              <td style="width:14px; padding:2px 4px;">:</td>
+              <td style="padding:2px 4px;">${escapeHtml(keg.nama)}</td>
+            </tr>
+            <tr>
+              <td style="padding:2px 4px;">Hari / Tanggal</td>
+              <td style="padding:2px 4px;">:</td>
+              <td style="padding:2px 4px;">${escapeHtml(formatDayDateLongId(keg.tanggal))}</td>
+            </tr>
+            <tr>
+              <td style="padding:2px 4px;">Tempat</td>
+              <td style="padding:2px 4px;">:</td>
+              <td style="padding:2px 4px;">${escapeHtml(keg.lokasi)}</td>
+            </tr>
+          </table>
+
+          <table style="width:100%; border-collapse:collapse; font-size:11px; border:1px solid #000;">
+            <thead style="display:table-header-group;">
+              <tr>
+                <th style="border:1px solid #000; padding:7px 5px; width:5%; text-align:center;">No.</th>
+                <th style="border:1px solid #000; padding:7px 8px; width:27%; text-align:center;">Nama</th>
+                <th style="border:1px solid #000; padding:7px 8px; width:24%; text-align:center;">Tempat Tugas</th>
+                <th style="border:1px solid #000; padding:7px 8px; width:20%; text-align:center;">Jabatan</th>
+                <th colspan="2" style="border:1px solid #000; padding:7px 8px; width:24%; text-align:center;">Tanda Tangan</th>
+              </tr>
+            </thead>
             <tbody>${rowsHtml}</tbody>
           </table>
+
+          <div style="margin-top:28px; display:flex; justify-content:flex-end; page-break-inside:avoid;">
+            <div style="width:230px; text-align:left; font-size:12px;">
+              <p style="margin:0 0 68px 0;">Mengetahui,</p>
+              <div style="border-bottom:1px solid #000; width:200px;"></div>
+            </div>
+          </div>
         </div>
       `;
+
+      // Tunggu semua gambar TTD selesai dimuat sebelum membuka dialog print
+      if (ttdUrlsToPreload.length > 0) {
+        await preloadImageUrls(ttdUrlsToPreload);
+      }
       window.print();
     });
 
     // MANAJEMEN PEGAWAI
-    function populateSatkerFilters() {
-      const satkers = [...new Set(pegawaiList.map((p) => p.satuan_kerja).filter(Boolean))].sort();
-      ['filterSatkerPegawai', 'filterLaporanSatker'].forEach((elId) => {
-        const sel = document.getElementById(elId);
-        const prev = sel.value || 'ALL';
-        sel.innerHTML = `<option value="ALL">Semua Satuan Kerja</option>` +
-          satkers.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
-        sel.value = satkers.includes(prev) ? prev : 'ALL';
+    function updateLaporanSatkerLabel() {
+      const labelEl = document.getElementById('laporanSatkerLabel');
+      if (!labelEl) return;
+      const count = selectedLaporanSatkers.size;
+      if (count === 0) {
+        labelEl.textContent = 'Semua Satuan Kerja';
+      } else if (count === 1) {
+        labelEl.textContent = [...selectedLaporanSatkers][0];
+      } else {
+        labelEl.textContent = `${count} Satuan Kerja dipilih`;
+      }
+    }
+
+    function renderLaporanSatkerOptions() {
+      const searchQ = (document.getElementById('laporanSatkerSearch')?.value || '').trim().toLowerCase();
+      const listEl = document.getElementById('laporanSatkerList');
+      if (!listEl) return;
+
+      const visible = allSatkerOptions.filter((s) => !searchQ || s.toLowerCase().includes(searchQ));
+      if (visible.length === 0) {
+        listEl.innerHTML = `<p class="px-3 py-2 text-xs text-slate-400 text-center">Satuan kerja tidak ditemukan</p>`;
+        return;
+      }
+
+      listEl.innerHTML = visible.map((s) => {
+        const checked = selectedLaporanSatkers.has(s) ? 'checked' : '';
+        return `
+          <label class="flex items-center gap-2.5 px-3 py-2 hover:bg-emerald-50/70 cursor-pointer text-xs text-slate-700 transition">
+            <input type="checkbox" class="lap-satker-cb rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" value="${escapeHtml(s)}" ${checked} />
+            <span class="truncate">${escapeHtml(s)}</span>
+          </label>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('.lap-satker-cb').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          if (cb.checked) selectedLaporanSatkers.add(cb.value);
+          else selectedLaporanSatkers.delete(cb.value);
+          updateLaporanSatkerLabel();
+          renderLaporan();
+        });
       });
+    }
+
+    function populateSatkerFilters() {
+      allSatkerOptions = [...new Set(pegawaiList.map((p) => p.satuan_kerja).filter(Boolean))].sort();
+
+      const selPeg = document.getElementById('filterSatkerPegawai');
+      if (selPeg) {
+        const prev = selPeg.value || 'ALL';
+        selPeg.innerHTML = `<option value="ALL">Semua Satuan Kerja</option>` +
+          allSatkerOptions.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+        selPeg.value = allSatkerOptions.includes(prev) ? prev : 'ALL';
+      }
+
+      [...selectedLaporanSatkers].forEach((s) => {
+        if (!allSatkerOptions.includes(s)) selectedLaporanSatkers.delete(s);
+      });
+      updateLaporanSatkerLabel();
+      renderLaporanSatkerOptions();
     }
 
     function renderPegawai() {
