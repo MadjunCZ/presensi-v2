@@ -1,11 +1,45 @@
+@php
+  $ogTitle = $kegiatan
+    ? 'Absensi: ' . $kegiatan->nama
+    : 'Form Absensi - Kemenag Kab. Nganjuk';
+  $ogTanggal = $kegiatan && $kegiatan->tanggal
+    ? \Carbon\Carbon::parse($kegiatan->tanggal)->format('d/m/Y')
+    : '-';
+  $ogJam = $kegiatan
+    ? substr((string) $kegiatan->jam_mulai, 0, 5) . ' - ' . substr((string) $kegiatan->jam_selesai, 0, 5) . ' WIB'
+    : '-';
+  $ogDesc = $kegiatan
+    ? "📅 {$ogTanggal} | 🕒 {$ogJam} | 📍 {$kegiatan->lokasi} — Kantor Kementerian Agama Kab. Nganjuk"
+    : 'Formulir Absensi Digital Kantor Kementerian Agama Kabupaten Nganjuk';
+  $ogImage = asset('images/logo-kemenag.webp');
+  $ogUrl = url()->current();
+@endphp
 <!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="csrf-token" content="{{ csrf_token() }}" />
-  <title>Form Absensi - Kantor Kementerian Agama Kab. Nganjuk</title>
-  <link rel="icon" type="image/webp" href="{{ asset('images/logo-kemenag.webp') }}" />
+  <title>{{ $ogTitle }} - Kemenag Kab. Nganjuk</title>
+  <meta name="description" content="{{ $ogDesc }}" />
+  <link rel="icon" type="image/webp" href="{{ $ogImage }}" />
+
+  <!-- Open Graph / WhatsApp / Telegram Share Preview (Detail Kegiatan + Thumbnail Kecil) -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Kemenag Kab. Nganjuk" />
+  <meta property="og:url" content="{{ $ogUrl }}" />
+  <meta property="og:title" content="{{ $ogTitle }}" />
+  <meta property="og:description" content="{{ $ogDesc }}" />
+  <meta property="og:image" content="{{ $ogImage }}" />
+  <meta property="og:image:width" content="256" />
+  <meta property="og:image:height" content="256" />
+  <meta property="og:image:alt" content="Logo Kemenag Kab. Nganjuk" />
+
+  <!-- Twitter / X Card (summary = thumbnail kecil di samping, bukan banner besar) -->
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="{{ $ogTitle }}" />
+  <meta name="twitter:description" content="{{ $ogDesc }}" />
+  <meta name="twitter:image" content="{{ $ogImage }}" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -60,12 +94,12 @@
 
   <!-- TOP NAVIGATION BAR -->
   <header class="sticky top-0 z-40 bg-[#006840] text-white shadow-md border-b border-yellow-400/30">
-    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center gap-3">
-      <div class="w-9 h-9 flex-shrink-0 flex items-center justify-center">
-        <img src="{{ asset('images/logo-kemenag.webp') }}" alt="Logo Kemenag" class="w-9 h-9 object-contain drop-shadow-sm" />
+    <div class="max-w-5xl mx-auto px-4 py-2.5 flex items-center gap-2.5">
+      <div class="w-8 h-8 flex-shrink-0 flex items-center justify-center">
+        <img src="{{ asset('images/logo-kemenag.webp') }}" alt="Logo Kemenag" class="w-8 h-8 object-contain drop-shadow-sm" />
       </div>
       <div class="leading-tight">
-        <h1 class="text-base sm:text-lg font-bold tracking-tight">Form Absensi</h1>
+        <h1 class="text-sm sm:text-base font-bold tracking-tight">Form Absensi</h1>
         <p class="text-[11px] sm:text-xs text-emerald-100/90 font-normal">Kantor Kementerian Agama Kab. Nganjuk</p>
       </div>
     </div>
@@ -74,10 +108,10 @@
   <main class="max-w-xl mx-auto px-3 sm:px-4 pt-5 space-y-4">
 
     <!-- KARTU 1: HERO KEGIATAN -->
-    <section id="heroCard" class="bg-gradient-to-br from-[#007A4D] to-[#005C3A] rounded-xl shadow-md px-6 py-7 text-center text-white relative overflow-hidden">
+    <section id="heroCard" class="bg-gradient-to-br from-[#007A4D] to-[#005C3A] rounded-xl shadow-md px-6 py-6 text-center text-white relative overflow-hidden">
       <div class="relative z-10 flex flex-col items-center">
-        <div class="w-14 h-14 mb-3 flex items-center justify-center">
-          <img src="{{ asset('images/logo-kemenag.webp') }}" alt="Emblem Kemenag" class="w-14 h-14 object-contain drop-shadow" />
+        <div class="w-11 h-11 mb-2.5 flex items-center justify-center">
+          <img src="{{ asset('images/logo-kemenag.webp') }}" alt="Emblem Kemenag" class="w-11 h-11 object-contain drop-shadow" />
         </div>
         <span id="heroStatusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/15 text-emerald-100 border border-white/20 mb-2"></span>
         <h2 id="heroTitle" class="text-xl sm:text-2xl font-bold tracking-wide">Memuat Kegiatan...</h2>
@@ -522,7 +556,7 @@
       const formEl = document.getElementById('attendanceForm');
 
       if (!SERVER_KEGIATAN || SERVER_LINK_STATE === 'NOT_FOUND') {
-        heroCard.className = 'bg-gradient-to-br from-slate-700 to-slate-900 rounded-xl shadow-md px-6 py-7 text-center text-white';
+        heroCard.className = 'bg-gradient-to-br from-slate-700 to-slate-900 rounded-xl shadow-md px-6 py-6 text-center text-white';
         heroBadge.textContent = 'Link Tidak Valid';
         document.getElementById('heroTitle').textContent = 'Kegiatan Tidak Ditemukan';
         document.getElementById('heroSubtitle').textContent = 'Periksa kembali tautan atau QR Code kegiatan';
@@ -543,7 +577,7 @@
       document.getElementById('detailLokasi').textContent = SERVER_KEGIATAN.lokasi;
 
       if (SERVER_LINK_STATE === 'UPCOMING') {
-        heroCard.className = 'bg-gradient-to-br from-blue-700 to-emerald-800 rounded-xl shadow-md px-6 py-7 text-center text-white';
+        heroCard.className = 'bg-gradient-to-br from-blue-700 to-emerald-800 rounded-xl shadow-md px-6 py-6 text-center text-white';
         heroBadge.textContent = 'Belum Dimulai';
         document.getElementById('statusGatePill').className = 'inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 mb-3';
         document.getElementById('statusGatePill').textContent = 'Absensi Belum Dibuka';
@@ -569,7 +603,7 @@
       }
 
       if (SERVER_LINK_STATE === 'ENDED') {
-        heroCard.className = 'bg-gradient-to-br from-slate-700 to-slate-800 rounded-xl shadow-md px-6 py-7 text-center text-white';
+        heroCard.className = 'bg-gradient-to-br from-slate-700 to-slate-800 rounded-xl shadow-md px-6 py-6 text-center text-white';
         heroBadge.textContent = 'Absensi Ditutup';
         document.getElementById('statusGatePill').className = 'inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200 mb-3';
         document.getElementById('statusGatePill').textContent = 'Kegiatan Sudah Selesai';
@@ -677,7 +711,7 @@
     let cameraStream = null;
     let capturedPhotoDataUrl = null;
     let photoMethod = 'Tanpa Foto';
-    let currentFacingMode = 'user'; // 'user' = Depan, 'environment' = Belakang
+    let currentFacingMode = 'user';
     let lastSelfieRawCanvas = null;
     let lastSelfieMeta = null;
 
@@ -847,7 +881,6 @@
       const outW = 1200;
       const outH = Math.round(outW / targetRatio);
 
-      // Simpan frame asli hasil crop ke kanvas memori agar tag bisa diperbarui otomatis saat NIP diisi
       const rawCanvas = document.createElement('canvas');
       rawCanvas.width = outW;
       rawCanvas.height = outH;

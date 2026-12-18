@@ -83,8 +83,8 @@
     <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-40 h-screen w-64 bg-[#005C3A] text-white flex flex-col shadow-xl transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-out flex-shrink-0">
       <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-2">
         <div class="flex items-center gap-3 min-w-0">
-          <div class="w-9 h-9 flex-shrink-0 flex items-center justify-center">
-            <img src="{{ asset('images/logo-kemenag.webp') }}" alt="Logo Kemenag" class="w-9 h-9 object-contain drop-shadow-sm" />
+          <div class="w-8 h-8 flex-shrink-0 flex items-center justify-center">
+            <img src="{{ asset('images/logo-kemenag.webp') }}" alt="Logo Kemenag" class="w-8 h-8 object-contain drop-shadow-sm" />
           </div>
           <div class="leading-tight truncate">
             <p class="text-sm font-bold tracking-tight truncate">Admin Absensi</p>
@@ -1671,7 +1671,7 @@
       const qrDataUrl = document.getElementById('qrCanvas').toDataURL('image/png');
       document.getElementById('printArea').innerHTML = `
         <div style="text-align:center; max-width:600px; margin:0 auto; font-family:Inter,sans-serif; padding:24px; border:2px solid #047857; border-radius:16px;">
-          <img src="${LOGO_URL}" alt="Logo Kemenag" style="width:64px; height:64px; object-fit:contain; margin:0 auto 10px;" />
+          <img src="${LOGO_URL}" alt="Logo Kemenag" style="width:52px; height:52px; object-fit:contain; margin:0 auto 10px;" />
           <h2 style="margin:0; color:#065f46; font-size:20px;">KANTOR KEMENTERIAN AGAMA KAB. NGANJUK</h2>
           <p style="margin:6px 0 20px; color:#475569; font-size:13px;">QR CODE FORM ABSENSI KEGIATAN</p>
           <h1 style="margin:0 0 8px; font-size:24px; color:#0f172a;">${escapeHtml(currentQrKegiatan.nama)}</h1>
@@ -1882,7 +1882,7 @@
       document.getElementById('printArea').innerHTML = `
         <div style="font-family:Inter,sans-serif; font-size:12px;">
           <div style="text-align:center; border-bottom:2px solid #0f172a; padding-bottom:10px; margin-bottom:16px;">
-            <img src="${LOGO_URL}" alt="Logo Kemenag" style="width:52px; height:52px; object-fit:contain; margin:0 auto 6px;" />
+            <img src="${LOGO_URL}" alt="Logo Kemenag" style="width:46px; height:46px; object-fit:contain; margin:0 auto 6px;" />
             <h2 style="margin:0; font-size:16px;">KANTOR KEMENTERIAN AGAMA KABUPATEN NGANJUK</h2>
             <p style="margin:4px 0 0; font-size:12px;">DAFTAR HADIR KEGIATAN</p>
           </div>
