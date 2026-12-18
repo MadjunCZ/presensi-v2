@@ -9,7 +9,7 @@
     ? substr((string) $kegiatan->jam_mulai, 0, 5) . ' - ' . substr((string) $kegiatan->jam_selesai, 0, 5) . ' WIB'
     : '-';
   $ogDesc = $kegiatan
-    ? "📅 {$ogTanggal} | 🕒 {$ogJam} | 📍 {$kegiatan->lokasi} — Kantor Kementerian Agama Kab. Nganjuk"
+    ? "{$ogTanggal} \n  {$ogJam} \n  {$kegiatan->lokasi}  \n Kantor Kementerian Agama Kab. Nganjuk"
     : 'Formulir Absensi Digital Kantor Kementerian Agama Kabupaten Nganjuk';
   $ogImage = asset('images/logo-kemenag-og.png') . '?v=144';
   $ogUrl = url()->current();
